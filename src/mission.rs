@@ -10,6 +10,7 @@ pub enum MissionError {
     Mep(MepError),
     GrantVerification(GrantVerificationError),
     GrantConsumption(GrantVerificationError),
+    RiskAssessmentFailed(String),
     Replay(String),
     ReplayStoreUnavailable(String),
     EchoUnavailable(String),
@@ -66,7 +67,7 @@ impl MissionHost {
         &mut self,
         pointer: &Pointer,
         signed_grant: &SignedExecutionGrant,
-        risk: Risk,
+        risk_assessor: &dyn RiskAssessor,
         authority: &dyn GrantAuthority,
         replay_store: &dyn GrantReplayStore,
         echo_provider: &dyn EchoProvider,
@@ -104,6 +105,10 @@ impl MissionHost {
         let execution_at = clock.now();
         if execution_at < first_check {
             return Err(MissionError::ClockMovedBackwards);
+        }
+        let assessed_risk=risk_assessor.assess(&pointer.target).map_err(MissionError::RiskAssessmentFailed)?;
+        if assessed_risk>execution_grant.risk_ceiling {
+            return Err(MissionError::Gate(GateError::RiskTooHigh));
         }
         // consume_once re-verifies the signature/status and atomically consumes at Supervisor.
         // The local journal is an additional fail-closed replay barrier.
@@ -151,6 +156,14 @@ mod tests {
     use std::collections::BTreeSet;
     use std::sync::Mutex;
 
+    struct LowRisk;
+    impl RiskAssessor for LowRisk {
+        fn assess(&self,_:&ExecutionTarget)->Result<Risk,String>{Ok(Risk::Low)}
+    }
+    struct HighRisk;
+    impl RiskAssessor for HighRisk {
+        fn assess(&self,_:&ExecutionTarget)->Result<Risk,String>{Ok(Risk::High)}
+    }
     struct Authority(bool);
     impl GrantAuthority for Authority {
         fn verify(&self, _: &SignedExecutionGrant, _: u64) -> Result<(), GrantVerificationError> {
@@ -220,13 +233,13 @@ mod tests {
     #[test] fn mission_requires_authority_then_executes_verifies_and_receipts(){
         let p=pointer();let g=signed_grant(&p);let adapter=Adapter{calls:Cell::new(0),fail:false};
         let mut h=host();let mut sink=Sink::default();let replay=MemoryReplayStore::default();
-        let result=h.run(&p,&g,Risk::Low,&Authority(true),&replay,&Echoer,&adapter,&Verifier{observer:"verifier-c"},&Clock,&mut sink).unwrap();
+        let result=h.run(&p,&g,&LowRisk,&Authority(true),&replay,&Echoer,&adapter,&Verifier{observer:"verifier-c"},&Clock,&mut sink).unwrap();
         assert!(result.passed);assert_eq!(adapter.calls.get(),1);assert_eq!(sink.records.len(),1);
     }
     #[test] fn rejected_authority_never_calls_adapter_or_consumes_grant(){
         let p=pointer();let g=signed_grant(&p);let adapter=Adapter{calls:Cell::new(0),fail:false};
         let mut h=host();let mut sink=Sink::default();let replay=MemoryReplayStore::default();
-        assert!(matches!(h.run(&p,&g,Risk::Low,&Authority(false),&replay,&Echoer,&adapter,&Verifier{observer:"verifier-c"},&Clock,&mut sink),Err(MissionError::GrantVerification(_))));
+        assert!(matches!(h.run(&p,&g,&LowRisk,&Authority(false),&replay,&Echoer,&adapter,&Verifier{observer:"verifier-c"},&Clock,&mut sink),Err(MissionError::GrantVerification(_))));
         assert_eq!(adapter.calls.get(),0);assert!(replay.0.lock().unwrap().is_empty());
     }
     #[test] fn uncertain_adapter_failure_stops_without_fallback_and_burns_grant(){
@@ -240,6 +253,13 @@ mod tests {
         let mut h=host();let mut sink=Sink::default();let replay=MemoryReplayStore::default();replay.consume_once("grant-1").unwrap();
         assert_eq!(h.run(&p,&g,Risk::Low,&Authority(true),&replay,&Echoer,&adapter,&Verifier{observer:"verifier-c"},&Clock,&mut sink),Err(MissionError::Replay("grant-1".into())));
         assert_eq!(adapter.calls.get(),0);
+    }
+    #[test] fn unknown_or_high_local_risk_never_consumes_or_executes_a_low_risk_grant(){
+        let p=pointer();let g=signed_grant(&p);let adapter=Adapter{calls:Cell::new(0),fail:false};
+        let mut h=host();let mut sink=Sink::default();let replay=MemoryReplayStore::default();
+        let result=h.run(&p,&g,&HighRisk,&Authority(true),&replay,&Echoer,&adapter,&Verifier{observer:"verifier-c"},&Clock,&mut sink);
+        assert_eq!(result,Err(MissionError::Gate(GateError::RiskTooHigh)));
+        assert_eq!(adapter.calls.get(),0);assert!(sink.records.is_empty());
     }
     #[test] fn verifier_must_be_a_different_node_from_executor(){
         let p=pointer();let g=signed_grant(&p);let adapter=Adapter{calls:Cell::new(0),fail:false};
