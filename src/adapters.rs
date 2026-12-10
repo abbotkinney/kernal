@@ -1,7 +1,11 @@
-//! Typed integration seams for LWeb, RP13, RP13E and Venice Oracle/SRR.
+//! Concrete and typed adapters for LWeb, RP13, RP13E and Venice Oracle/SRR.
 //!
-//! Adapters return references and evidence only. They never issue grants or
-//! imply that an asserted relationship proves a resource is operational.
+//! These adapters return resource references, relationship assertions and
+//! parsed intents. None of them grants permission or executes an operation.
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LWebResourceDescriptor {
     pub uri: String,
@@ -31,13 +35,14 @@ pub trait LWebResolver: Send + Sync {
     fn resolve(&self, uri: &str, now: u64) -> Result<LWebResourceDescriptor, AdapterError>;
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SrrTerm {
     Iri(String),
     Literal { value: String, datatype: Option<String>, language: Option<String> },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SrrProvenance {
     pub asserted_by: String,
     pub asserted_at: u64,
@@ -46,7 +51,8 @@ pub struct SrrProvenance {
     pub evidence_digest: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SrrAssertion {
     pub assertion_id: String,
     pub subject: SrrTerm,
@@ -63,6 +69,74 @@ pub trait SrrRelationshipRegistry: Send + Sync {
     fn by_predicate(&self, predicate: &SrrTerm, limit: usize) -> Result<Vec<SrrAssertion>, AdapterError>;
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SrrQueryResponse { assertions: Vec<SrrAssertion> }
+
+/// Read-only HTTP adapter for the Oracle SRR loopback/HTTPS query API.
+pub struct SrrHttpClient {
+    base_url: String,
+    agent: ureq::Agent,
+}
+impl SrrHttpClient {
+    pub fn new(base_url: &str) -> Result<Self, AdapterError> {
+        let base=base_url.trim_end_matches('/');
+        let rest=if let Some(v)=base.strip_prefix("https://"){v}
+            else if let Some(v)=base.strip_prefix("http://"){
+                if !(v.starts_with("127.0.0.1")||v.starts_with("localhost")||v.starts_with("[::1]")){
+                    return Err(AdapterError::InvalidReference)
+                }
+                v
+            } else { return Err(AdapterError::InvalidReference) };
+        let authority=rest.split('/').next().unwrap_or("");
+        if authority.is_empty()||authority.contains('@')||authority.contains('?')
+            ||authority.contains('#')||authority.bytes().any(|b|b.is_ascii_whitespace())
+            ||rest.contains('?')||rest.contains('#') {
+            return Err(AdapterError::InvalidReference)
+        }
+        let agent=ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(3))
+            .timeout_read(Duration::from_secs(3)).timeout_write(Duration::from_secs(3)).build();
+        Ok(Self{base_url:base.to_owned(),agent})
+    }
+    fn query(&self,direction:&str,term:&SrrTerm,limit:usize)->Result<Vec<SrrAssertion>,AdapterError>{
+        if !(1..=100).contains(&limit){return Err(AdapterError::QueryLimitExceeded)}
+        let mut pairs=Vec::new();
+        match term{
+            SrrTerm::Iri(value)=>{pairs.push(("kind","iri".to_owned()));pairs.push(("value",value.clone()));}
+            SrrTerm::Literal{value,datatype,language}=>{
+                pairs.push(("kind","literal".to_owned()));pairs.push(("value",value.clone()));
+                if let Some(v)=datatype{pairs.push(("datatype",v.clone()));}
+                if let Some(v)=language{pairs.push(("language",v.clone()));}
+            }
+        }
+        pairs.push(("limit",limit.to_string()));
+        let query=pairs.iter().map(|(k,v)|format!("{k}={}",encode_query_component(v))).collect::<Vec<_>>().join("&");
+        let url=format!("{}/v1/srr/{direction}?{query}",self.base_url);
+        let response=match self.agent.get(&url).set("Accept","application/json").call(){
+            Ok(r)=>r,
+            Err(ureq::Error::Status(404,_))=>return Err(AdapterError::NotFound),
+            Err(ureq::Error::Status(400,_))=>return Err(AdapterError::InvalidReference),
+            Err(_)=>return Err(AdapterError::RegistryUnavailable),
+        };
+        let body:SrrQueryResponse=response.into_json().map_err(|_|AdapterError::RegistryUnavailable)?;
+        if body.assertions.len()>limit{return Err(AdapterError::QueryLimitExceeded)}
+        Ok(body.assertions)
+    }
+}
+impl SrrRelationshipRegistry for SrrHttpClient {
+    fn by_subject(&self,t:&SrrTerm,l:usize)->Result<Vec<SrrAssertion>,AdapterError>{self.query("subject",t,l)}
+    fn by_object(&self,t:&SrrTerm,l:usize)->Result<Vec<SrrAssertion>,AdapterError>{self.query("object",t,l)}
+    fn by_predicate(&self,t:&SrrTerm,l:usize)->Result<Vec<SrrAssertion>,AdapterError>{self.query("predicate",t,l)}
+}
+fn encode_query_component(value:&str)->String{
+    let mut out=String::new();
+    for b in value.bytes(){
+        if b.is_ascii_alphanumeric()||b"-._~".contains(&b){out.push(b as char)}
+        else{out.push_str(&format!("%{b:02X}"))}
+    }
+    out
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rp13StateReference {
     pub node_id: u8,
@@ -76,10 +150,55 @@ pub struct Rp13StateReference {
     pub schema_version: String,
     pub generation: u64,
 }
-
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Rp13Anchor { pub latitude_e7:i32, pub longitude_e7:i32 }
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Rp13StateBinding {
+    pub machine_id:String,pub resource_id:String,pub state_digest:String,
+    pub schema_version:String,pub generation:u64,
+}
 pub trait Rp13ReferenceAdapter: Send + Sync {
     /// Resolve state_id only through the receiver's explicit local state table.
     fn resolve_state_reference(&self, frame: &[u8]) -> Result<Rp13StateReference, AdapterError>;
+}
+pub struct LocalRp13Adapter {
+    anchors:Vec<Rp13Anchor>,
+    state_registry:BTreeMap<u16,Rp13StateBinding>,
+}
+impl LocalRp13Adapter {
+    pub fn new(anchors:Vec<Rp13Anchor>,state_registry:BTreeMap<u16,Rp13StateBinding>)->Self{
+        Self{anchors,state_registry}
+    }
+}
+impl Rp13ReferenceAdapter for LocalRp13Adapter {
+    fn resolve_state_reference(&self,frame:&[u8])->Result<Rp13StateReference,AdapterError>{
+        if frame.len()!=13{return Err(AdapterError::InvalidReference)}
+        let mode=frame[0]>>4;let node_id=frame[0]&0x0f;
+        if mode!=2{return Err(AdapterError::InvalidProfile)}
+        let u16_at=|i:usize|u16::from_be_bytes([frame[i],frame[i+1]]);
+        let i16_at=|i:usize|i16::from_be_bytes([frame[i],frame[i+1]]) as i32;
+        let anchor_index=u16_at(1);let dx=i16_at(3);let dy=i16_at(5);let state_id=u16_at(7);
+        let anchor=self.anchors.get(anchor_index as usize).ok_or(AdapterError::InvalidReference)?;
+        let binding=self.state_registry.get(&state_id).ok_or(AdapterError::UnknownState)?;
+        if !valid_sha256(&binding.state_digest)||binding.machine_id.is_empty()
+            ||binding.resource_id.is_empty()||binding.schema_version.is_empty(){
+            return Err(AdapterError::IntegrityFailure)
+        }
+        let latitude_e7=anchor.latitude_e7.checked_add(dy).ok_or(AdapterError::InvalidReference)?;
+        let longitude_e7=anchor.longitude_e7.checked_add(dx).ok_or(AdapterError::InvalidReference)?;
+        if !(-900_000_000..=900_000_000).contains(&latitude_e7)
+            ||!(-1_800_000_000..=1_800_000_000).contains(&longitude_e7){
+            return Err(AdapterError::InvalidReference)
+        }
+        Ok(Rp13StateReference{node_id,anchor_index,state_id,latitude_e7,longitude_e7,
+            machine_id:binding.machine_id.clone(),resource_id:binding.resource_id.clone(),
+            state_digest:binding.state_digest.clone(),schema_version:binding.schema_version.clone(),
+            generation:binding.generation})
+    }
+}
+fn valid_sha256(value:&str)->bool{
+    value.strip_prefix("sha256:").is_some_and(|h|h.len()==64
+        &&h.bytes().all(|b|b.is_ascii_hexdigit()&&!b.is_ascii_uppercase()))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -87,19 +206,49 @@ pub enum Rp13eIntent {
     Opaque { sender_id: u16, template_id: u8, button_id: u8, args: [u8; 8] },
     Anycast { sender_id: u16, template_id: u8, button_id: u8, destination_id: u16, sub_args: [u8; 6] },
 }
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Rp13eRoute {
-    LocalHandler,
-    ForwardOriginalUnchanged,
-    RejectPrerequisiteMismatch,
-}
-
+pub enum Rp13eRoute { LocalHandler, ForwardOriginalUnchanged, RejectPrerequisiteMismatch }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rp13eProfile { OpaqueArgV1, AnycastActionV1 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rp13eActionSchema { pub template_id:u8,pub button_id:u8,pub profile:Rp13eProfile }
 pub trait Rp13eActionAdapter: Send + Sync {
     /// The local (template,button) schema selects the profile; never sniff bytes.
     fn parse_action(&self, sender_id: u16, template_id: u8, button_id: u8,
                     args: [u8; 8]) -> Result<Rp13eIntent, AdapterError>;
     fn route_action(&self, intent: &Rp13eIntent) -> Result<Rp13eRoute, AdapterError>;
+}
+pub struct LocalRp13eAdapter {
+    schemas:BTreeMap<(u8,u8),Rp13eProfile>,
+    handlers:BTreeSet<u16>,
+    relay_eligible:bool,
+}
+impl LocalRp13eAdapter {
+    pub fn new(schemas:Vec<Rp13eActionSchema>,handlers:BTreeSet<u16>,relay_eligible:bool)->Self{
+        Self{schemas:schemas.into_iter().map(|s|((s.template_id,s.button_id),s.profile)).collect(),
+            handlers,relay_eligible}
+    }
+}
+impl Rp13eActionAdapter for LocalRp13eAdapter {
+    fn parse_action(&self,sender_id:u16,template_id:u8,button_id:u8,args:[u8;8])->Result<Rp13eIntent,AdapterError>{
+        if !(0x0001..=0xFEFF).contains(&sender_id){return Err(AdapterError::InvalidReference)}
+        let profile=self.schemas.get(&(template_id,button_id)).ok_or(AdapterError::InvalidProfile)?;
+        match profile{
+            Rp13eProfile::OpaqueArgV1=>Ok(Rp13eIntent::Opaque{sender_id,template_id,button_id,args}),
+            Rp13eProfile::AnycastActionV1=>{
+                let destination_id=u16::from_be_bytes([args[0],args[1]]);
+                if !(0xFF00..=0xFFFE).contains(&destination_id){return Err(AdapterError::InvalidReference)}
+                let mut sub_args=[0u8;6];sub_args.copy_from_slice(&args[2..]);
+                Ok(Rp13eIntent::Anycast{sender_id,template_id,button_id,destination_id,sub_args})
+            }
+        }
+    }
+    fn route_action(&self,intent:&Rp13eIntent)->Result<Rp13eRoute,AdapterError>{
+        let Rp13eIntent::Anycast{destination_id,..}=intent else{return Err(AdapterError::InvalidProfile)};
+        if self.handlers.contains(destination_id){Ok(Rp13eRoute::LocalHandler)}
+        else if self.relay_eligible{Ok(Rp13eRoute::ForwardOriginalUnchanged)}
+        else{Ok(Rp13eRoute::RejectPrerequisiteMismatch)}
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -109,34 +258,64 @@ pub struct CapabilityCandidate {
     /// Discovery is not proof of health, reachability, authorization or safety.
     pub evidence_class: &'static str,
 }
-
 impl CapabilityCandidate {
-    pub fn new(resource: LWebResourceDescriptor, relationship: SrrAssertion) -> Self {
-        Self { resource, relationship, evidence_class: "reported-relationship" }
+    pub fn new(resource:LWebResourceDescriptor,relationship:SrrAssertion)->Self{
+        Self{resource,relationship,evidence_class:"reported-relationship"}
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn resource() -> LWebResourceDescriptor {
-        LWebResourceDescriptor { uri:"lweb://mesh/capabilities/1/4".into(),
+    fn resource()->LWebResourceDescriptor{
+        LWebResourceDescriptor{uri:"lweb://mesh/capabilities/1/4".into(),
             content_id:format!("sha256:{}", "a".repeat(64)),schema_version:"capability/1".into(),
-            publisher_id:"node-a".into(),publisher_key_id:"key-a".into(),generation:1,expires_at:99 }
+            publisher_id:"node-a".into(),publisher_key_id:"key-a".into(),generation:1,expires_at:99}
     }
-    fn assertion() -> SrrAssertion {
-        SrrAssertion { assertion_id:"assertion-1".into(),subject:SrrTerm::Iri("node:a".into()),
+    fn assertion()->SrrAssertion{
+        SrrAssertion{assertion_id:"assertion-1".into(),subject:SrrTerm::Iri("node:a".into()),
             predicate:SrrTerm::Iri("provides".into()),object:SrrTerm::Iri("resource:4".into()),
             provenance:SrrProvenance{asserted_by:"node-a".into(),asserted_at:1,
                 source_ref:"lweb://mesh/evidence/1/1".into(),schema_version:"srr/0.1".into(),
-                evidence_digest:None},lifecycle:"asserted".into() }
+                evidence_digest:None},lifecycle:"asserted".into()}
     }
-    #[test] fn candidate_is_only_reported_evidence_not_permission() {
+    #[test]fn candidate_is_only_reported_evidence_not_permission(){
         let c=CapabilityCandidate::new(resource(),assertion());
-        assert_eq!(c.evidence_class,"reported-relationship");
-        assert!(!c.resource.uri.is_empty());
+        assert_eq!(c.evidence_class,"reported-relationship");assert!(!c.resource.uri.is_empty());
     }
-    #[test] fn srr_literal_and_iri_terms_remain_distinct() {
+    #[test]fn srr_literal_and_iri_terms_remain_distinct(){
         assert_ne!(SrrTerm::Iri("42".into()),SrrTerm::Literal{value:"42".into(),datatype:None,language:None});
+        assert_eq!(serde_json::to_value(SrrTerm::Iri("node:1".into())).unwrap(),serde_json::json!({"Iri":"node:1"}));
+    }
+    #[test]fn srr_http_client_restricts_plain_http_to_loopback(){
+        assert!(SrrHttpClient::new("http://remote.example").is_err());
+        assert!(SrrHttpClient::new("http://127.0.0.1:8765").is_ok());
+        assert!(SrrHttpClient::new("https://srr.example").is_ok());
+    }
+    #[test]fn query_components_are_percent_encoded(){
+        assert_eq!(encode_query_component("node:a /"),"node%3Aa%20%2F");
+    }
+    #[test]fn rp13_decoder_uses_receiver_state_table_not_guesses(){
+        let adapter=LocalRp13Adapter::new(vec![Rp13Anchor{latitude_e7:339_911_000,longitude_e7:-1_184_695_000}],
+            BTreeMap::from([(17,Rp13StateBinding{machine_id:"node-7".into(),resource_id:"sensor/temp-1".into(),
+                state_digest:format!("sha256:{}", "a".repeat(64)),schema_version:"sensor-state/1".into(),generation:4})]));
+        let frame=[0x23,0,0,0,2,0xff,0xfd,0,17,0,0,0,0];
+        let decoded=adapter.resolve_state_reference(&frame).unwrap();
+        assert_eq!(decoded.latitude_e7,339_910_997);assert_eq!(decoded.longitude_e7,-1_184_694_998);
+        let unknown=[0x23,0,0,0,0,0,0,0,18,0,0,0,0];
+        assert_eq!(adapter.resolve_state_reference(&unknown),Err(AdapterError::UnknownState));
+    }
+    #[test]fn rp13e_profile_is_schema_selected_and_opaque_bytes_are_preserved(){
+        let adapter=LocalRp13eAdapter::new(vec![
+            Rp13eActionSchema{template_id:4,button_id:2,profile:Rp13eProfile::AnycastActionV1},
+            Rp13eActionSchema{template_id:4,button_id:3,profile:Rp13eProfile::OpaqueArgV1}],
+            BTreeSet::from([0xFF02]),false);
+        let args=[0xff,0x02,1,2,3,4,5,6];
+        let any=adapter.parse_action(0x0102,4,2,args).unwrap();
+        assert!(matches!(any,Rp13eIntent::Anycast{destination_id:0xFF02,..}));
+        assert_eq!(adapter.route_action(&any),Ok(Rp13eRoute::LocalHandler));
+        let opaque=adapter.parse_action(0x0102,4,3,args).unwrap();
+        assert_eq!(opaque,Rp13eIntent::Opaque{sender_id:0x0102,template_id:4,button_id:3,args});
+        assert_eq!(adapter.route_action(&opaque),Err(AdapterError::InvalidProfile));
     }
 }
