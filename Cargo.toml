@@ -5,6 +5,10 @@ edition = "2021"
 description = "A small, testable seed runtime for discoverable machine capabilities"
 license = "MIT"
 
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
 [lib]
 name = "venice_kernel"
 path = "src/lib.rs"
