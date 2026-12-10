@@ -6,7 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use std::sync::atomic::{AtomicBool,Ordering};
 use venice_kernel::execution_gate::{ExecutionTarget, Risk};
 use venice_kernel::mep::{Echo, Pointer, Verification};
-use venice_kernel::mission::{EchoProvider, IndependentVerifier, MachineAdapter, MissionError, MissionHost, MonotonicClock};
+use venice_kernel::mission::{EchoProvider, IndependentVerifier, MachineAdapter, MissionError, MissionHost, MonotonicClock, StaticOperationRiskTable};
 use venice_kernel::phonecian::{ExecutionGrantPayload, PhonecianGrantAuthority, RevocationStatus, SignedExecutionGrant};
 use venice_kernel::receipt_store::FileReceiptSink;
 use venice_kernel::replay_store::FileGrantReplayStore;
@@ -79,13 +79,15 @@ fn two_node_simulation_executes_once_and_persists_receipt_and_replay_state(){
         fencing_epoch:7,issued_at:10,expires_at:30
     };
     let machine=NodeBMachine{calls:Cell::new(0)};
+    let mut risk_table=StaticOperationRiskTable::default();
+    risk_table.insert("sensor-adapter","sensor.read",Risk::Low);
     let replay=FileGrantReplayStore::open(&replay_path).unwrap();
     let receipt_key=SigningKey::from_bytes(&[22;32]);
     let mut receipts=FileReceiptSink::open(&receipt_path,"node-b-receipt-key",receipt_key.clone()).unwrap();
     let mut host=MissionHost::new("node-b");
     host.advance_epoch(7).unwrap();
 
-    let receipt=host.run(&pointer,&grant,Risk::Low,&authority,&replay,
+    let receipt=host.run(&pointer,&grant,&risk_table,&authority,&replay,
         &EchoFromExecutor,&machine,&IndependentNodeC,&Clock,&mut receipts).unwrap();
     assert_eq!(receipt.request_id,"request-from-node-a");
     assert_eq!(receipt.verification_observer,"node-c");
@@ -99,7 +101,7 @@ fn two_node_simulation_executes_once_and_persists_receipt_and_replay_state(){
     let mut receipts=FileReceiptSink::open(&receipt_path,"node-b-receipt-key",receipt_key).unwrap();
     let mut restarted_host=MissionHost::new("node-b");
     restarted_host.advance_epoch(7).unwrap();
-    let result=restarted_host.run(&pointer,&grant,Risk::Low,&authority,&replay,
+    let result=restarted_host.run(&pointer,&grant,&risk_table,&authority,&replay,
         &EchoFromExecutor,&machine,&IndependentNodeC,&Clock,&mut receipts);
     assert_eq!(result,Err(MissionError::GrantVerification(venice_kernel::phonecian::GrantVerificationError::RevokedOrInactive)));
     assert_eq!(machine.calls.get(),1);
