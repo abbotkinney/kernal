@@ -9,6 +9,7 @@ use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::time::Duration;
+use std::io::Read;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -210,8 +211,12 @@ impl RevocationStatus for SupervisorHttpStatusClient {
                 Err(ureq::Error::Status(404, _)) => return Ok(false),
                 Err(error) => return Err(format!("Supervisor status request failed: {error}")),
             };
-        let status: StatusResponse = response.into_json()
-            .map_err(|error| format!("Supervisor status response invalid: {error}"))?;
+        let mut reader=response.into_reader();
+        let mut bytes=Vec::new();
+        reader.take(8193).read_to_end(&mut bytes).map_err(|error|format!("Supervisor status response read failed: {error}"))?;
+        if bytes.len()>8192{return Err("Supervisor status response exceeds size limit".into())}
+        let status: StatusResponse=serde_json::from_slice(&bytes)
+            .map_err(|error|format!("Supervisor status response invalid: {error}"))?;
         Ok(status.grant_id == grant_id && status.worker_id == worker_id
             && status.lease_id == lease_id && status.active
             && status.expires_at > now && status.current_epoch == Some(status.fencing_epoch))
