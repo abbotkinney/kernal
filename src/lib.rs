@@ -1,0 +1,218 @@
+//! Venice Kernel seed runtime.
+//!
+//! This first slice deliberately models capability discovery without claiming
+//! network reachability, cryptographic identity, authorization, or execution
+//! of acquired code. Those boundaries will be added as separately tested layers.
+
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+static INSTANCE_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NodeIdentity {
+    /// Runtime-unique instance label; not a cryptographic identity.
+    pub instance_id: String,
+}
+
+impl NodeIdentity {
+    pub fn generate() -> Self {
+        let ticks = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let sequence = INSTANCE_COUNTER.fetch_add(1, Ordering::Relaxed);
+        Self {
+            instance_id: format!("node-{}-{ticks}-{sequence}", std::process::id()),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Capability {
+    pub id: String,
+    pub version: String,
+    pub inputs: Vec<String>,
+    pub outputs: Vec<String>,
+    pub dependencies: Vec<String>,
+}
+
+impl Capability {
+    pub fn new(id: &str, version: &str, inputs: &[&str], outputs: &[&str]) -> Self {
+        Self {
+            id: id.to_owned(),
+            version: version.to_owned(),
+            inputs: inputs.iter().map(|v| (*v).to_owned()).collect(),
+            outputs: outputs.iter().map(|v| (*v).to_owned()).collect(),
+            dependencies: Vec::new(),
+        }
+    }
+
+    fn validate(&self) -> Result<(), KernelError> {
+        if self.id.trim().is_empty() || self.version.trim().is_empty() {
+            return Err(KernelError::InvalidCapability(
+                "capability id and version must be non-empty".to_owned(),
+            ));
+        }
+        if self.inputs.iter().any(|v| v.trim().is_empty())
+            || self.outputs.iter().any(|v| v.trim().is_empty())
+        {
+            return Err(KernelError::InvalidCapability(
+                "input and output names must be non-empty".to_owned(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Beacon {
+    pub sender: NodeIdentity,
+    pub capabilities: Vec<Capability>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum KernelError {
+    InvalidCapability(String),
+    DuplicateCapability(String),
+}
+
+#[derive(Default, Debug)]
+pub struct CapabilityRegistry {
+    entries: BTreeMap<String, Capability>,
+}
+
+impl CapabilityRegistry {
+    pub fn register(&mut self, capability: Capability) -> Result<(), KernelError> {
+        capability.validate()?;
+        if self.entries.contains_key(&capability.id) {
+            return Err(KernelError::DuplicateCapability(capability.id));
+        }
+        self.entries.insert(capability.id.clone(), capability);
+        Ok(())
+    }
+
+    pub fn get(&self, id: &str) -> Option<&Capability> {
+        self.entries.get(id)
+    }
+
+    pub fn list(&self) -> Vec<Capability> {
+        self.entries.values().cloned().collect()
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+}
+
+#[derive(Debug)]
+pub struct Node {
+    pub identity: NodeIdentity,
+    pub capabilities: CapabilityRegistry,
+    /// Descriptions learned from peers. Cached descriptions are data only.
+    pub peer_cache: BTreeMap<String, Vec<Capability>>,
+}
+
+impl Node {
+    pub fn new() -> Self {
+        Self {
+            identity: NodeIdentity::generate(),
+            capabilities: CapabilityRegistry::default(),
+            peer_cache: BTreeMap::new(),
+        }
+    }
+
+    pub fn beacon(&self) -> Beacon {
+        Beacon {
+            sender: self.identity.clone(),
+            capabilities: self.capabilities.list(),
+        }
+    }
+
+    pub fn receive_beacon(&mut self, beacon: Beacon) {
+        self.peer_cache
+            .insert(beacon.sender.instance_id, beacon.capabilities);
+    }
+
+    pub fn cached_capability(&self, peer_id: &str, capability_id: &str) -> Option<&Capability> {
+        self.peer_cache
+            .get(peer_id)?
+            .iter()
+            .find(|capability| capability.id == capability_id)
+    }
+}
+
+impl Default for Node {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nodes_receive_distinct_instance_ids() {
+        let a = Node::new();
+        let b = Node::new();
+        assert_ne!(a.identity.instance_id, b.identity.instance_id);
+    }
+
+    #[test]
+    fn registry_accepts_valid_capability_and_rejects_duplicate() {
+        let mut registry = CapabilityRegistry::default();
+        let capability = Capability::new("math.multiply", "1.0.0", &["a", "b"], &["product"]);
+        assert!(registry.register(capability.clone()).is_ok());
+        assert_eq!(registry.get("math.multiply"), Some(&capability));
+        assert_eq!(
+            registry.register(capability),
+            Err(KernelError::DuplicateCapability("math.multiply".to_owned()))
+        );
+    }
+
+    #[test]
+    fn registry_rejects_empty_identifiers() {
+        let mut registry = CapabilityRegistry::default();
+        let invalid = Capability::new("", "1.0.0", &[], &[]);
+        assert!(matches!(
+            registry.register(invalid),
+            Err(KernelError::InvalidCapability(_))
+        ));
+    }
+
+    #[test]
+    fn peer_can_discover_and_cache_capability_description() {
+        let mut provider = Node::new();
+        provider
+            .capabilities
+            .register(Capability::new(
+                "math.multiply",
+                "1.0.0",
+                &["a", "b"],
+                &["product"],
+            ))
+            .unwrap();
+
+        let beacon = provider.beacon();
+        let provider_id = provider.identity.instance_id.clone();
+        let mut peer = Node::new();
+        peer.receive_beacon(beacon);
+
+        let discovered = peer
+            .cached_capability(&provider_id, "math.multiply")
+            .expect("capability description should be cached");
+        assert_eq!(discovered.outputs, vec!["product"]);
+    }
+
+    #[test]
+    fn unknown_capability_is_reported_as_absent() {
+        let node = Node::new();
+        assert!(node.capabilities.get("not.installed").is_none());
+    }
+}
