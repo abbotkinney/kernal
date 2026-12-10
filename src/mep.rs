@@ -15,20 +15,20 @@ pub enum MepError { InvalidPointer, ExpiredPointer, PointerMismatch, SameObserve
 impl Pointer {
  pub fn validate(&self)->Result<(),MepError>{
   self.target.validate().map_err(|_|MepError::InvalidPointer)?;
-  if self.request_id.trim().is_empty()||self.requester_node.trim().is_empty()||self.pre_state_digest.trim().is_empty()||self.expires_at<=self.issued_at{return Err(MepError::InvalidPointer)} Ok(())
+  if self.request_id.trim().is_empty()||self.requester_node.trim().is_empty()||self.pre_state_digest.trim().is_empty()||!self.pre_state_digest.starts_with("sha256:")||self.expires_at<=self.issued_at{return Err(MepError::InvalidPointer)} Ok(())
  }
  /// Echo is a read-back acknowledgement, not proof of authorization or truth.
  pub fn validate_echo(&self,e:&Echo,now:u64)->Result<(),MepError>{
   self.validate()?; if now>=self.expires_at{return Err(MepError::ExpiredPointer)}
   if e.request_id!=self.request_id||e.target!=self.target||e.pre_state_digest!=self.pre_state_digest||e.fencing_epoch!=self.fencing_epoch||e.observed_at<self.issued_at||e.observed_at>now{return Err(MepError::PointerMismatch)}
   if e.observer_id.trim().is_empty()||e.observer_id==self.requester_node{return Err(MepError::SameObserver)}
-  if e.evidence_digest.trim().is_empty(){return Err(MepError::InvalidEvidence)} Ok(())
+  if e.evidence_digest.trim().is_empty()||!e.evidence_digest.starts_with("sha256:"){return Err(MepError::InvalidEvidence)} Ok(())
  }
 }
 /// Metadata validation only; signature and durable append-only storage are host responsibilities.
 pub fn make_receipt(p:&Pointer,grant_id:&str,v:&Verification)->Result<Receipt,MepError>{
  p.validate()?; if grant_id.trim().is_empty(){return Err(MepError::MissingGrant)}
- if v.observer_id.trim().is_empty()||v.observer_id==p.requester_node||v.observed_at<p.issued_at||v.post_state_digest.trim().is_empty()||v.evidence_digest.trim().is_empty(){return Err(MepError::InvalidEvidence)}
+ if v.observer_id.trim().is_empty()||v.observer_id==p.requester_node||v.observed_at<p.issued_at||v.post_state_digest.trim().is_empty()||!v.post_state_digest.starts_with("sha256:")||v.evidence_digest.trim().is_empty()||!v.evidence_digest.starts_with("sha256:"){return Err(MepError::InvalidEvidence)}
  if !v.passed{return Err(MepError::VerificationFailed)}
  Ok(Receipt{request_id:p.request_id.clone(),grant_id:grant_id.into(),target:p.target.clone(),fencing_epoch:p.fencing_epoch,pre_state_digest:p.pre_state_digest.clone(),post_state_digest:v.post_state_digest.clone(),adapter_id:p.target.adapter_id.clone(),adapter_version:p.target.adapter_version.clone(),verification_observer:v.observer_id.clone(),verification_evidence:v.evidence_digest.clone(),passed:true,record_digest:sha256_fields("mep-receipt-v1", &[&p.request_id,grant_id,&p.target.machine_id,&p.target.resource,&p.target.operation,&p.target.parameters_digest,&p.target.adapter_id,&p.target.adapter_version,&p.pre_state_digest,&v.post_state_digest,&v.observer_id,&v.evidence_digest,&p.fencing_epoch.to_string()])})
 }
