@@ -148,6 +148,7 @@ pub fn recompute_receipt_digest(r:&Receipt)->String{
 fn valid_receipt(r:&Receipt)->bool{
     r.passed&&!r.request_id.is_empty()&&!r.grant_id.is_empty()
         &&r.record_digest==recompute_receipt_digest(r)
+        &&r.pre_state_digest.starts_with("sha256:")
         &&r.post_state_digest.starts_with("sha256:")
         &&r.verification_evidence.starts_with("sha256:")
         &&!r.verification_observer.is_empty()
@@ -161,8 +162,8 @@ fn verify_record(record:&SignedReceiptRecord)->bool{
     if !valid_receipt(&record.receipt){return false}
     let Ok(public_bytes):Result<[u8;32],_>=record.public_key.clone().try_into() else{return false};
     let Ok(key)=VerifyingKey::from_bytes(&public_bytes) else{return false};
-    let Ok(signature_bytes)=URL_SAFE_NO_PAD.decode(&record.signature) else{return false};
-    let Ok(signature_array):Result<[u8;64],_>=signature_bytes.try_into() else{return false};
+    let Ok(decoded_signature)=URL_SAFE_NO_PAD.decode(&record.signature) else{return false};
+    let Ok(signature_array):Result<[u8;64],_>=decoded_signature.try_into() else{return false};
     key.verify(&signature_bytes(&record.signer_id,&record.receipt.record_digest),
         &Signature::from_bytes(&signature_array)).is_ok()
 }
