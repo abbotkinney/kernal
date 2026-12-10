@@ -49,4 +49,4 @@ This branch hardens the seed runtime and adds an injectable mission host. It doe
 The host requires explicit implementations of `GrantAuthority`, `EchoProvider`, `MachineAdapter`, `IndependentVerifier`, `MonotonicClock`, and `ReceiptSink`. There is no permissive default implementation. A real deployment must authenticate each provider and persist grant consumption/receipt state. An adapter failure may have partially changed physical state; the host stops and reports uncertainty rather than trying another adapter.
 
 ## Verification
-CI is configured for `cargo fmt --all -- --check`, `cargo test --all-targets`, and Clippy with warnings denied. No passing test result is claimed until GitHub Actions completes with usable logs. No hardware test, production Supervisor integration, cross-runtime RP13E conformance, or deployment is included.
+CI is configured for `cargo fmt --all`, `cargo test --all-targets`, and Clippy with warnings denied. No passing test result is claimed until GitHub Actions completes with usable logs. No hardware test, production Supervisor integration, cross-runtime RP13E conformance, or deployment is included.
