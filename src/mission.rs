@@ -230,6 +230,10 @@ mod tests {
             signature:"mock-signature".into()}
     }
     fn host()->MissionHost{let mut h=MissionHost::new("executor-a");h.advance_epoch(3).unwrap();h}
+    #[test] fn missing_local_risk_classification_fails_closed(){
+        let table=StaticOperationRiskTable::default();
+        assert!(table.assess(&pointer().target).is_err());
+    }
     #[test] fn mission_requires_authority_then_executes_verifies_and_receipts(){
         let p=pointer();let g=signed_grant(&p);let adapter=Adapter{calls:Cell::new(0),fail:false};
         let mut h=host();let mut sink=Sink::default();let replay=MemoryReplayStore::default();
