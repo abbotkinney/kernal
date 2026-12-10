@@ -1,13 +1,16 @@
-//! Explicit mission orchestration across authority, discovery, adapter,
-//! independent verification, and durable receipt boundaries.
-use crate::execution_gate::{ExecutionGate, ExecutionGrant, ExecutionTarget, GateError, Risk};
+//! Explicit Pointer/Echo/Execute/Verify/Receipt mission orchestration.
+use crate::execution_gate::{ExecutionGate, ExecutionTarget, GateError, Risk};
 use crate::mep::{make_receipt, Echo, MepError, Pointer, Receipt, Verification};
+use crate::phonecian::{GrantAuthority, GrantVerificationError, SignedExecutionGrant};
+use crate::replay_store::{GrantReplayStore, ReplayStoreError};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MissionError {
     Gate(GateError),
     Mep(MepError),
-    AuthorityRejected(String),
+    GrantVerification(GrantVerificationError),
+    Replay(String),
+    ReplayStoreUnavailable(String),
     EchoUnavailable(String),
     AdapterMismatch,
     PreStateMismatch,
@@ -17,11 +20,6 @@ pub enum MissionError {
     ClockMovedBackwards,
     InvalidVerificationTime,
     ReceiptCommitFailedAfterExecution(String),
-}
-
-pub trait GrantAuthority {
-    /// Verify the Supervisor signature, issuer, exact grant scope and current revocation state.
-    fn verify(&self, grant: &ExecutionGrant) -> Result<(), String>;
 }
 
 pub trait EchoProvider {
@@ -66,9 +64,10 @@ impl MissionHost {
     pub fn run(
         &mut self,
         pointer: &Pointer,
-        grant: &ExecutionGrant,
+        signed_grant: &SignedExecutionGrant,
         risk: Risk,
         authority: &dyn GrantAuthority,
+        replay_store: &dyn GrantReplayStore,
         echo_provider: &dyn EchoProvider,
         adapter: &dyn MachineAdapter,
         verifier: &dyn IndependentVerifier,
@@ -80,37 +79,52 @@ impl MissionHost {
             || adapter.adapter_version() != pointer.target.adapter_version {
             return Err(MissionError::AdapterMismatch);
         }
-        if grant.target != pointer.target || grant.fencing_epoch != pointer.fencing_epoch {
+
+        let first_check = clock.now();
+        authority.verify(signed_grant, first_check).map_err(MissionError::GrantVerification)?;
+        let grant = signed_grant.payload.to_execution_grant();
+        if grant.target != pointer.target || grant.fencing_epoch != pointer.fencing_epoch
+            || grant.subject_node != self.gate.node_id() {
             return Err(MissionError::Gate(GateError::GrantMismatch));
         }
-        authority.verify(grant).map_err(MissionError::AuthorityRejected)?;
 
-        let now = clock.now();
-        // Authorize before asking any target-side component to inspect the resource.
-        // Preflight failure burns the one-shot grant; the caller must request a new one.
-        self.gate.authorize(&pointer.target, risk, now, Some(grant))
-            .map_err(MissionError::Gate)?;
-
+        // Echo is a preflight read-back only. It is not authorization or truth.
         let echo = echo_provider.echo(pointer).map_err(MissionError::EchoUnavailable)?;
-        pointer.validate_echo(&echo, now).map_err(MissionError::Mep)?;
+        pointer.validate_echo(&echo, first_check).map_err(MissionError::Mep)?;
         let observed_before = adapter.snapshot_digest(&pointer.target)
             .map_err(MissionError::EchoUnavailable)?;
         if observed_before != pointer.pre_state_digest || echo.pre_state_digest != observed_before {
             return Err(MissionError::PreStateMismatch);
         }
 
-        // Any adapter failure stops this mission; there is intentionally no
-        // automatic fallback because the physical outcome may be uncertain.
+        // Recheck authoritative Supervisor status immediately before execution.
+        // A new fencing epoch, lease release, profile revocation or policy disable
+        // invalidates this grant. The journal is fsynced before the gate returns a permit.
+        let execution_at = clock.now();
+        if execution_at < first_check {
+            return Err(MissionError::ClockMovedBackwards);
+        }
+        authority.verify(signed_grant, execution_at).map_err(MissionError::GrantVerification)?;
+        match replay_store.consume_once(&grant.grant_id) {
+            Ok(()) => {}
+            Err(ReplayStoreError::Replay) => return Err(MissionError::Replay(grant.grant_id.clone())),
+            Err(error) => return Err(MissionError::ReplayStoreUnavailable(error.to_string())),
+        }
+        self.gate.authorize(&pointer.target, risk, execution_at, Some(&grant))
+            .map_err(MissionError::Gate)?;
+
+        // If this returns an error, physical state may have changed partially.
+        // Stop here: never attempt a fallback adapter automatically.
         adapter.execute(&pointer.target)
             .map_err(MissionError::AdapterFailedUncertain)?;
 
         let verification = verifier.verify(pointer)
             .map_err(MissionError::VerificationUnavailable)?;
         let completed_at = clock.now();
-        if completed_at < now {
+        if completed_at < execution_at {
             return Err(MissionError::ClockMovedBackwards);
         }
-        if verification.observed_at < now || verification.observed_at > completed_at {
+        if verification.observed_at < execution_at || verification.observed_at > completed_at {
             return Err(MissionError::InvalidVerificationTime);
         }
         if verification.observer_id == self.gate.node_id() {
@@ -127,12 +141,25 @@ impl MissionHost {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::phonecian::ExecutionGrantPayload;
+    use crate::execution_gate::Risk;
     use std::cell::Cell;
+    use std::collections::BTreeSet;
+    use std::sync::Mutex;
 
     struct Authority(bool);
     impl GrantAuthority for Authority {
-        fn verify(&self, _: &ExecutionGrant) -> Result<(), String> {
-            if self.0 { Ok(()) } else { Err("signature or revocation check failed".into()) }
+        fn verify(&self, _: &SignedExecutionGrant, _: u64) -> Result<(), GrantVerificationError> {
+            if self.0 { Ok(()) } else { Err(GrantVerificationError::RevokedOrInactive) }
+        }
+    }
+    #[derive(Default)]
+    struct MemoryReplayStore(Mutex<BTreeSet<String>>);
+    impl GrantReplayStore for MemoryReplayStore {
+        fn consume_once(&self,id:&str)->Result<(),ReplayStoreError>{
+            let mut set=self.0.lock().unwrap();
+            if !set.insert(id.to_owned()){return Err(ReplayStoreError::Replay)}
+            Ok(())
         }
     }
     struct Echoer;
@@ -164,55 +191,70 @@ mod tests {
     impl ReceiptSink for Sink {
         fn append(&mut self,r:&Receipt)->Result<(),String>{self.records.push(r.clone());Ok(())}
     }
+    struct BrokenSink;
+    impl ReceiptSink for BrokenSink {
+        fn append(&mut self,_:&Receipt)->Result<(),String>{Err("disk unavailable".into())}
+    }
     fn pointer()->Pointer{
         Pointer{request_id:"req-1".into(),requester_node:"requester-a".into(),
-            target:ExecutionTarget{machine_id:"motor-1".into(),resource:"coil-1".into(),
-                operation:"motor.start".into(),parameters_digest:"sha256:params".into(),
+            target:ExecutionTarget{machine_id:"executor-a".into(),resource:"coil-1".into(),
+                operation:"sensor.read".into(),parameters_digest:format!("sha256:{}", "a".repeat(64)),
                 adapter_id:"adapter".into(),adapter_version:"1".into()},
             pre_state_digest:"sha256:before".into(),fencing_epoch:3,issued_at:10,expires_at:30}
     }
-    fn grant(p:&Pointer)->ExecutionGrant{
-        ExecutionGrant{grant_id:"grant-1".into(),issuer:"phonecian".into(),
-            subject_node:"executor-a".into(),target:p.target.clone(),risk_ceiling:Risk::High,
-            expires_at:25,fencing_epoch:3}
+    fn signed_grant(p:&Pointer)->SignedExecutionGrant{
+        SignedExecutionGrant{key_id:"test-key".into(),payload:ExecutionGrantPayload{
+            grant_id:"grant-1".into(),issuer:"phonecian-supervisor".into(),subject_node:"executor-a".into(),
+            target:p.target.clone(),risk_ceiling:Risk::Low,expires_at:25,fencing_epoch:3,
+            lease_id:"lease-1".into(),worker_id:"worker-1".into()},
+            signature:"mock-signature".into()}
     }
-    #[test]
-    fn mission_requires_authority_then_executes_verifies_and_receipts(){
-        let p=pointer();let g=grant(&p);let adapter=Adapter{calls:Cell::new(0),fail:false};
-        let mut host=MissionHost::new("executor-a");host.advance_epoch(3).unwrap();let mut sink=Sink::default();
-        let result=host.run(&p,&g,Risk::High,&Authority(true),&Echoer,&adapter,&Verifier{observer:"verifier-c"},&Clock,&mut sink).unwrap();
+    fn host()->MissionHost{let mut h=MissionHost::new("executor-a");h.advance_epoch(3).unwrap();h}
+    #[test] fn mission_requires_authority_then_executes_verifies_and_receipts(){
+        let p=pointer();let g=signed_grant(&p);let adapter=Adapter{calls:Cell::new(0),fail:false};
+        let mut h=host();let mut sink=Sink::default();let replay=MemoryReplayStore::default();
+        let result=h.run(&p,&g,Risk::Low,&Authority(true),&replay,&Echoer,&adapter,&Verifier{observer:"verifier-c"},&Clock,&mut sink).unwrap();
         assert!(result.passed);assert_eq!(adapter.calls.get(),1);assert_eq!(sink.records.len(),1);
     }
-    #[test]
-    fn rejected_authority_never_calls_adapter(){
-        let p=pointer();let g=grant(&p);let adapter=Adapter{calls:Cell::new(0),fail:false};
-        let mut host=MissionHost::new("executor-a");host.advance_epoch(3).unwrap();let mut sink=Sink::default();
-        assert!(matches!(host.run(&p,&g,Risk::Low,&Authority(false),&Echoer,&adapter,&Verifier{observer:"verifier-c"},&Clock,&mut sink),Err(MissionError::AuthorityRejected(_))));
-        assert_eq!(adapter.calls.get(),0);assert!(sink.records.is_empty());
+    #[test] fn rejected_authority_never_calls_adapter_or_consumes_grant(){
+        let p=pointer();let g=signed_grant(&p);let adapter=Adapter{calls:Cell::new(0),fail:false};
+        let mut h=host();let mut sink=Sink::default();let replay=MemoryReplayStore::default();
+        assert!(matches!(h.run(&p,&g,Risk::Low,&Authority(false),&replay,&Echoer,&adapter,&Verifier{observer:"verifier-c"},&Clock,&mut sink),Err(MissionError::GrantVerification(_))));
+        assert_eq!(adapter.calls.get(),0);assert!(replay.0.lock().unwrap().is_empty());
     }
-    #[test]
-    fn uncertain_adapter_failure_stops_without_fallback_or_receipt(){
-        let p=pointer();let g=grant(&p);let adapter=Adapter{calls:Cell::new(0),fail:true};
-        let mut host=MissionHost::new("executor-a");host.advance_epoch(3).unwrap();let mut sink=Sink::default();
-        assert!(matches!(host.run(&p,&g,Risk::High,&Authority(true),&Echoer,&adapter,&Verifier{observer:"verifier-c"},&Clock,&mut sink),Err(MissionError::AdapterFailedUncertain(_))));
-        assert_eq!(adapter.calls.get(),1);assert!(sink.records.is_empty());
+    #[test] fn uncertain_adapter_failure_stops_without_fallback_and_burns_grant(){
+        let p=pointer();let g=signed_grant(&p);let adapter=Adapter{calls:Cell::new(0),fail:true};
+        let mut h=host();let mut sink=Sink::default();let replay=MemoryReplayStore::default();
+        assert!(matches!(h.run(&p,&g,Risk::Low,&Authority(true),&replay,&Echoer,&adapter,&Verifier{observer:"verifier-c"},&Clock,&mut sink),Err(MissionError::AdapterFailedUncertain(_))));
+        assert_eq!(adapter.calls.get(),1);assert_eq!(replay.0.lock().unwrap().len(),1);assert!(sink.records.is_empty());
     }
-    #[test]
-    fn receipt_sink_failure_is_reported_after_single_execution(){
-        struct BrokenSink;
-        impl ReceiptSink for BrokenSink {
-            fn append(&mut self,_:&Receipt)->Result<(),String>{Err("disk unavailable".into())}
-        }
-        let p=pointer();let g=grant(&p);let adapter=Adapter{calls:Cell::new(0),fail:false};
-        let mut host=MissionHost::new("executor-a");host.advance_epoch(3).unwrap();
-        assert!(matches!(host.run(&p,&g,Risk::Low,&Authority(true),&Echoer,&adapter,&Verifier{observer:"verifier-c"},&Clock,&mut BrokenSink),Err(MissionError::ReceiptCommitFailedAfterExecution(_))));
+    #[test] fn replayed_grant_never_reaches_adapter(){
+        let p=pointer();let g=signed_grant(&p);let adapter=Adapter{calls:Cell::new(0),fail:false};
+        let mut h=host();let mut sink=Sink::default();let replay=MemoryReplayStore::default();replay.consume_once("grant-1").unwrap();
+        assert_eq!(h.run(&p,&g,Risk::Low,&Authority(true),&replay,&Echoer,&adapter,&Verifier{observer:"verifier-c"},&Clock,&mut sink),Err(MissionError::Replay("grant-1".into())));
+        assert_eq!(adapter.calls.get(),0);
+    }
+    #[test] fn verifier_must_be_a_different_node_from_executor(){
+        let p=pointer();let g=signed_grant(&p);let adapter=Adapter{calls:Cell::new(0),fail:false};
+        let mut h=host();let mut sink=Sink::default();let replay=MemoryReplayStore::default();
+        assert_eq!(h.run(&p,&g,Risk::Low,&Authority(true),&replay,&Echoer,&adapter,&Verifier{observer:"executor-a"},&Clock,&mut sink),Err(MissionError::VerifierNotIndependent));
+        assert!(sink.records.is_empty());
+    }
+    #[test] fn receipt_sink_failure_is_reported_after_execution(){
+        let p=pointer();let g=signed_grant(&p);let adapter=Adapter{calls:Cell::new(0),fail:false};
+        let mut h=host();let replay=MemoryReplayStore::default();
+        assert!(matches!(h.run(&p,&g,Risk::Low,&Authority(true),&replay,&Echoer,&adapter,&Verifier{observer:"verifier-c"},&Clock,&mut BrokenSink),Err(MissionError::ReceiptCommitFailedAfterExecution(_))));
         assert_eq!(adapter.calls.get(),1);
     }
-    #[test]
-    fn verifier_must_be_a_different_node_from_executor(){
-        let p=pointer();let g=grant(&p);let adapter=Adapter{calls:Cell::new(0),fail:false};
-        let mut host=MissionHost::new("executor-a");host.advance_epoch(3).unwrap();let mut sink=Sink::default();
-        assert_eq!(host.run(&p,&g,Risk::Low,&Authority(true),&Echoer,&adapter,&Verifier{observer:"executor-a"},&Clock,&mut sink),Err(MissionError::VerifierNotIndependent));
-        assert!(sink.records.is_empty());
+    #[test] fn adapter_mismatch_prevents_grant_use(){
+        struct WrongAdapter;
+        impl MachineAdapter for WrongAdapter {
+            fn adapter_id(&self)->&str{"wrong"} fn adapter_version(&self)->&str{"1"}
+            fn snapshot_digest(&self,_:&ExecutionTarget)->Result<String,String>{Ok("sha256:before".into())}
+            fn execute(&self,_:&ExecutionTarget)->Result<(),String>{panic!("must not execute")}
+        }
+        let p=pointer();let g=signed_grant(&p);let mut h=host();let mut sink=Sink::default();let replay=MemoryReplayStore::default();
+        assert_eq!(h.run(&p,&g,Risk::Low,&Authority(true),&replay,&Echoer,&WrongAdapter,&Verifier{observer:"v"},&Clock,&mut sink),Err(MissionError::AdapterMismatch));
+        assert!(replay.0.lock().unwrap().is_empty());
     }
 }
