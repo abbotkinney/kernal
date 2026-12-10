@@ -119,11 +119,12 @@ fn run_client(address: &str, cache_path: &str) -> Result<(), Box<dyn std::error:
 }
 
 fn check_cache(cache_path: &str, peer_id: &str, capability_id: &str) -> Result<(), Box<dyn std::error::Error>> {
-    let metadata = fs::metadata(cache_path)?;
-    if metadata.len() > MAX_CACHE_BYTES {
+    let file = fs::File::open(cache_path)?;
+    let mut bytes = Vec::new();
+    file.take(MAX_CACHE_BYTES + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_CACHE_BYTES {
         return Err("cached beacon exceeds size limit".into());
     }
-    let bytes = fs::read(cache_path)?;
     let beacon: Beacon = serde_json::from_slice(&bytes)?;
     beacon.validate()?;
     if beacon.sender.instance_id != peer_id {
