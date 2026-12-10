@@ -42,21 +42,28 @@ struct LWebResolveResponse {
 }
 
 /// HTTP client for a local loopback lwebd instance or an HTTPS reverse proxy.
-pub struct LWebHttpClient { base_url:String, agent:ureq::Agent }
+pub struct LWebHttpClient { base_url:String, bearer:Option<String>, agent:ureq::Agent }
 impl LWebHttpClient {
-    pub fn new(base_url:&str)->Result<Self,AdapterError>{
+    pub fn new(base_url:&str)->Result<Self,AdapterError>{Self::build(base_url,None)}
+    pub fn new_with_bearer(base_url:&str,token:impl Into<String>)->Result<Self,AdapterError>{
+        let token=token.into();if token.len()<32{return Err(AdapterError::InvalidReference)}
+        Self::build(base_url,Some(token))
+    }
+    fn build(base_url:&str,bearer:Option<String>)->Result<Self,AdapterError>{
         let base=base_url.trim_end_matches('/');
         validate_local_or_https_origin(base)?;
         let agent=ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(3))
             .timeout_read(Duration::from_secs(3)).timeout_write(Duration::from_secs(3)).build();
-        Ok(Self{base_url:base.to_owned(),agent})
+        Ok(Self{base_url:base.to_owned(),bearer,agent})
     }
 }
 impl LWebResolver for LWebHttpClient {
     fn resolve(&self,uri:&str,now:u64)->Result<LWebResourceDescriptor,AdapterError>{
         if !uri.starts_with("lweb://")||uri.len()>512{return Err(AdapterError::InvalidReference)}
         let url=format!("{}/v1/resolve?uri={}&now={}",self.base_url,encode_query_component(uri),now);
-        let response=match self.agent.get(&url).set("Accept","application/json").call(){
+        let mut request=self.agent.get(&url).set("Accept","application/json");
+        if let Some(token)=&self.bearer{request=request.set("Authorization",&format!("Bearer {token}"));}
+        let response=match request.call(){
             Ok(r)=>r,
             Err(ureq::Error::Status(404,_))=>return Err(AdapterError::NotFound),
             Err(ureq::Error::Status(410,_))=>return Err(AdapterError::Expired),
@@ -167,7 +174,9 @@ impl SrrHttpClient {
         pairs.push(("limit",limit.to_string()));
         let query=pairs.iter().map(|(k,v)|format!("{k}={}",encode_query_component(v))).collect::<Vec<_>>().join("&");
         let url=format!("{}/v1/srr/{direction}?{query}",self.base_url);
-        let response=match self.agent.get(&url).set("Accept","application/json").call(){
+        let mut request=self.agent.get(&url).set("Accept","application/json");
+        if let Some(token)=&self.bearer{request=request.set("Authorization",&format!("Bearer {token}"));}
+        let response=match request.call(){
             Ok(r)=>r,
             Err(ureq::Error::Status(404,_))=>return Err(AdapterError::NotFound),
             Err(ureq::Error::Status(400,_))=>return Err(AdapterError::InvalidReference),
