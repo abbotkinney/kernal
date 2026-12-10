@@ -12,7 +12,6 @@ pub struct LWebResourceDescriptor {
     pub content_id: String,
     pub schema_version: String,
     pub publisher_id: String,
-    pub publisher_key_id: String,
     pub generation: u64,
     pub expires_at: u64,
 }
@@ -33,6 +32,62 @@ pub enum AdapterError {
 pub trait LWebResolver: Send + Sync {
     /// Resolve from a local cache after manifest, publisher and CID checks.
     fn resolve(&self, uri: &str, now: u64) -> Result<LWebResourceDescriptor, AdapterError>;
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LWebResolveResponse {
+    uri:String, content_id:String, schema_version:String, publisher_id:String,
+    generation:u64, expires_at:u64,
+}
+
+/// HTTP client for a local loopback lwebd instance or an HTTPS reverse proxy.
+pub struct LWebHttpClient { base_url:String, agent:ureq::Agent }
+impl LWebHttpClient {
+    pub fn new(base_url:&str)->Result<Self,AdapterError>{
+        let base=base_url.trim_end_matches('/');
+        validate_local_or_https_origin(base)?;
+        let agent=ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(3))
+            .timeout_read(Duration::from_secs(3)).timeout_write(Duration::from_secs(3)).build();
+        Ok(Self{base_url:base.to_owned(),agent})
+    }
+}
+impl LWebResolver for LWebHttpClient {
+    fn resolve(&self,uri:&str,now:u64)->Result<LWebResourceDescriptor,AdapterError>{
+        if !uri.starts_with("lweb://")||uri.len()>512{return Err(AdapterError::InvalidReference)}
+        let url=format!("{}/v1/resolve?uri={}&now={}",self.base_url,encode_query_component(uri),now);
+        let response=match self.agent.get(&url).set("Accept","application/json").call(){
+            Ok(r)=>r,
+            Err(ureq::Error::Status(404,_))=>return Err(AdapterError::NotFound),
+            Err(ureq::Error::Status(410,_))=>return Err(AdapterError::Expired),
+            Err(ureq::Error::Status(409,_))=>return Err(AdapterError::InvalidReference),
+            Err(ureq::Error::Status(400,_))=>return Err(AdapterError::InvalidReference),
+            Err(_)=>return Err(AdapterError::RegistryUnavailable),
+        };
+        let value:LWebResolveResponse=response.into_json().map_err(|_|AdapterError::RegistryUnavailable)?;
+        if value.uri!=uri||!valid_sha256(&value.content_id)||value.expires_at<=now
+            ||value.publisher_id.is_empty()||value.schema_version.is_empty(){
+            return Err(AdapterError::IntegrityFailure)
+        }
+        Ok(LWebResourceDescriptor{uri:value.uri,content_id:value.content_id,
+            schema_version:value.schema_version,publisher_id:value.publisher_id,
+            generation:value.generation,expires_at:value.expires_at})
+    }
+}
+fn validate_local_or_https_origin(base:&str)->Result<(),AdapterError>{
+    let rest=if let Some(v)=base.strip_prefix("https://"){v}
+        else if let Some(v)=base.strip_prefix("http://"){v}
+        else{return Err(AdapterError::InvalidReference)};
+    let authority=rest.split('/').next().unwrap_or("");
+    let local=authority=="localhost"||authority.starts_with("localhost:")
+        ||authority=="127.0.0.1"||authority.starts_with("127.0.0.1:")
+        ||authority=="[::1]"||authority.starts_with("[::1]:");
+    if authority.is_empty()||authority.contains('@')||authority.contains('?')||authority.contains('#')
+        ||authority.bytes().any(|b|b.is_ascii_whitespace())||rest.contains('?')||rest.contains('#')
+        ||(base.starts_with("http://")&&!local)||rest.contains('/'){
+        return Err(AdapterError::InvalidReference)
+    }
+    Ok(())
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,7 +138,7 @@ impl SrrHttpClient {
         let base=base_url.trim_end_matches('/');
         let rest=if let Some(v)=base.strip_prefix("https://"){v}
             else if let Some(v)=base.strip_prefix("http://"){
-                if !(v.starts_with("127.0.0.1")||v.starts_with("localhost")||v.starts_with("[::1]")){
+                if !(v=="127.0.0.1"||v.starts_with("127.0.0.1:")||v=="localhost"||v.starts_with("localhost:")||v=="[::1]"||v.starts_with("[::1]:")){
                     return Err(AdapterError::InvalidReference)
                 }
                 v
@@ -270,7 +325,7 @@ mod tests {
     fn resource()->LWebResourceDescriptor{
         LWebResourceDescriptor{uri:"lweb://mesh/capabilities/1/4".into(),
             content_id:format!("sha256:{}", "a".repeat(64)),schema_version:"capability/1".into(),
-            publisher_id:"node-a".into(),publisher_key_id:"key-a".into(),generation:1,expires_at:99}
+            publisher_id:"node-a".into(),generation:1,expires_at:99}
     }
     fn assertion()->SrrAssertion{
         SrrAssertion{assertion_id:"assertion-1".into(),subject:SrrTerm::Iri("node:a".into()),
@@ -291,6 +346,11 @@ mod tests {
         assert!(SrrHttpClient::new("http://remote.example").is_err());
         assert!(SrrHttpClient::new("http://127.0.0.1:8765").is_ok());
         assert!(SrrHttpClient::new("https://srr.example").is_ok());
+    }
+    #[test]fn lweb_http_client_restricts_plain_http_to_loopback(){
+        assert!(LWebHttpClient::new("http://remote.example:8766").is_err());
+        assert!(LWebHttpClient::new("http://127.0.0.1:8766").is_ok());
+        assert!(LWebHttpClient::new("https://lweb.example").is_ok());
     }
     #[test]fn query_components_are_percent_encoded(){
         assert_eq!(encode_query_component("node:a /"),"node%3Aa%20%2F");
