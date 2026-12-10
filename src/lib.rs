@@ -228,3 +228,6 @@ impl std::fmt::Display for KernelError {
 }
 
 impl std::error::Error for KernelError {}
+
+/// Fail-closed authorization primitives; host integration remains explicit.
+pub mod execution_gate;
