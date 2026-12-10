@@ -3,7 +3,7 @@
 use crate::execution_gate::ExecutionTarget;
 use crate::digest::sha256_fields;
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Pointer { pub request_id:String, pub target:ExecutionTarget, pub pre_state_digest:String, pub fencing_epoch:u64, pub issued_at:u64, pub expires_at:u64 }
+pub struct Pointer { pub request_id:String, pub requester_node:String, pub target:ExecutionTarget, pub pre_state_digest:String, pub fencing_epoch:u64, pub issued_at:u64, pub expires_at:u64 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Echo { pub request_id:String, pub target:ExecutionTarget, pub pre_state_digest:String, pub fencing_epoch:u64, pub observer_id:String, pub observed_at:u64, pub evidence_digest:String }
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -15,7 +15,7 @@ pub enum MepError { InvalidPointer, ExpiredPointer, PointerMismatch, SameObserve
 impl Pointer {
  pub fn validate(&self)->Result<(),MepError>{
   self.target.validate().map_err(|_|MepError::InvalidPointer)?;
-  if self.request_id.trim().is_empty()||self.pre_state_digest.trim().is_empty()||self.expires_at<=self.issued_at{return Err(MepError::InvalidPointer)} Ok(())
+  if self.request_id.trim().is_empty()||self.requester_node.trim().is_empty()||self.pre_state_digest.trim().is_empty()||self.expires_at<=self.issued_at{return Err(MepError::InvalidPointer)} Ok(())
  }
  /// Echo is a read-back acknowledgement, not proof of authorization or truth.
  pub fn validate_echo(&self,e:&Echo,requester:&str,now:u64)->Result<(),MepError>{
@@ -28,14 +28,14 @@ impl Pointer {
 /// Metadata validation only; signature and durable append-only storage are host responsibilities.
 pub fn make_receipt(p:&Pointer,grant_id:&str,v:&Verification)->Result<Receipt,MepError>{
  p.validate()?; if grant_id.trim().is_empty(){return Err(MepError::MissingGrant)}
- if v.observer_id.trim().is_empty()||v.observed_at<p.issued_at||v.post_state_digest.trim().is_empty()||v.evidence_digest.trim().is_empty(){return Err(MepError::InvalidEvidence)}
+ if v.observer_id.trim().is_empty()||v.observer_id==p.requester_node||v.observed_at<p.issued_at||v.post_state_digest.trim().is_empty()||v.evidence_digest.trim().is_empty(){return Err(MepError::InvalidEvidence)}
  if !v.passed{return Err(MepError::VerificationFailed)}
  Ok(Receipt{request_id:p.request_id.clone(),grant_id:grant_id.into(),target:p.target.clone(),fencing_epoch:p.fencing_epoch,pre_state_digest:p.pre_state_digest.clone(),post_state_digest:v.post_state_digest.clone(),adapter_id:p.target.adapter_id.clone(),adapter_version:p.target.adapter_version.clone(),verification_observer:v.observer_id.clone(),verification_evidence:v.evidence_digest.clone(),passed:true,record_digest:sha256_fields("mep-receipt-v1", &[&p.request_id,grant_id,&p.target.machine_id,&p.target.resource,&p.target.operation,&p.target.parameters_digest,&p.target.adapter_id,&p.target.adapter_version,&p.pre_state_digest,&v.post_state_digest,&v.observer_id,&v.evidence_digest,&p.fencing_epoch.to_string()])})
 }
 #[cfg(test)] mod tests{
  use super::*;
- fn pointer()->Pointer{Pointer{request_id:"req-1".into(),target:ExecutionTarget{machine_id:"m1".into(),resource:"sensor/1".into(),operation:"read".into(),parameters_digest:"sha256:p".into(),adapter_id:"adapter".into(),adapter_version:"1".into()},pre_state_digest:"sha256:before".into(),fencing_epoch:4,issued_at:10,expires_at:30}}
+ fn pointer()->Pointer{Pointer{request_id:"req-1".into(),requester_node:"node-a".into(),target:ExecutionTarget{machine_id:"m1".into(),resource:"sensor/1".into(),operation:"read".into(),parameters_digest:"sha256:p".into(),adapter_id:"adapter".into(),adapter_version:"1".into()},pre_state_digest:"sha256:before".into(),fencing_epoch:4,issued_at:10,expires_at:30}}
  #[test] fn echo_matches_pointer_and_requires_distinct_observer(){let p=pointer();let e=Echo{request_id:"req-1".into(),target:p.target.clone(),pre_state_digest:p.pre_state_digest.clone(),fencing_epoch:4,observer_id:"node-b".into(),observed_at:12,evidence_digest:"sha256:echo".into()};assert!(p.validate_echo(&e,"node-a",13).is_ok());assert_eq!(p.validate_echo(&e,"node-a",30),Err(MepError::ExpiredPointer));assert_eq!(p.validate_echo(&e,"node-b",13),Err(MepError::SameObserver));}
  #[test] fn echo_rejects_target_substitution(){let p=pointer();let mut e=Echo{request_id:"req-1".into(),target:p.target.clone(),pre_state_digest:p.pre_state_digest.clone(),fencing_epoch:4,observer_id:"node-b".into(),observed_at:12,evidence_digest:"sha256:e".into()};e.target.operation="erase".into();assert_eq!(p.validate_echo(&e,"node-a",13),Err(MepError::PointerMismatch));}
- #[test] fn receipt_requires_grant_and_successful_verification(){let p=pointer();let v=Verification{observer_id:"node-b".into(),observed_at:15,post_state_digest:"sha256:after".into(),evidence_digest:"sha256:proof".into(),passed:true};assert_eq!(make_receipt(&p,"",&v),Err(MepError::MissingGrant));let r=make_receipt(&p,"grant-1",&v).unwrap();assert_eq!(r.adapter_version,"1");assert!(r.passed);let mut failed=v;failed.passed=false;assert_eq!(make_receipt(&p,"grant-1",&failed),Err(MepError::VerificationFailed));}
+ #[test] fn receipt_requires_grant_and_successful_verification(){let p=pointer();let v=Verification{observer_id:"node-b".into(),observed_at:15,post_state_digest:"sha256:after".into(),evidence_digest:"sha256:proof".into(),passed:true};assert_eq!(make_receipt(&p,"",&v),Err(MepError::MissingGrant));let r=make_receipt(&p,"grant-1",&v).unwrap();assert_eq!(r.adapter_version,"1");assert!(r.passed);let mut failed=v;failed.passed=false;assert_eq!(make_receipt(&p,"grant-1",&failed),Err(MepError::VerificationFailed));let mut same=v;same.observer_id="node-a".into();assert_eq!(make_receipt(&p,"grant-1",&same),Err(MepError::InvalidEvidence));}
 }
