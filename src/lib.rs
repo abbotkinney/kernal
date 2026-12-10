@@ -231,3 +231,5 @@ impl std::error::Error for KernelError {}
 
 /// Fail-closed authorization primitives; host integration remains explicit.
 pub mod execution_gate;
+/// Pointer/Echo/Receipt protocol validation primitives.
+pub mod mep;
