@@ -18,10 +18,10 @@ impl Pointer {
   if self.request_id.trim().is_empty()||self.requester_node.trim().is_empty()||self.pre_state_digest.trim().is_empty()||self.expires_at<=self.issued_at{return Err(MepError::InvalidPointer)} Ok(())
  }
  /// Echo is a read-back acknowledgement, not proof of authorization or truth.
- pub fn validate_echo(&self,e:&Echo,requester:&str,now:u64)->Result<(),MepError>{
+ pub fn validate_echo(&self,e:&Echo,now:u64)->Result<(),MepError>{
   self.validate()?; if now>=self.expires_at{return Err(MepError::ExpiredPointer)}
   if e.request_id!=self.request_id||e.target!=self.target||e.pre_state_digest!=self.pre_state_digest||e.fencing_epoch!=self.fencing_epoch||e.observed_at<self.issued_at||e.observed_at>now{return Err(MepError::PointerMismatch)}
-  if e.observer_id.trim().is_empty()||e.observer_id==requester{return Err(MepError::SameObserver)}
+  if e.observer_id.trim().is_empty()||e.observer_id==self.requester_node{return Err(MepError::SameObserver)}
   if e.evidence_digest.trim().is_empty(){return Err(MepError::InvalidEvidence)} Ok(())
  }
 }
@@ -35,7 +35,7 @@ pub fn make_receipt(p:&Pointer,grant_id:&str,v:&Verification)->Result<Receipt,Me
 #[cfg(test)] mod tests{
  use super::*;
  fn pointer()->Pointer{Pointer{request_id:"req-1".into(),requester_node:"node-a".into(),target:ExecutionTarget{machine_id:"m1".into(),resource:"sensor/1".into(),operation:"read".into(),parameters_digest:"sha256:p".into(),adapter_id:"adapter".into(),adapter_version:"1".into()},pre_state_digest:"sha256:before".into(),fencing_epoch:4,issued_at:10,expires_at:30}}
- #[test] fn echo_matches_pointer_and_requires_distinct_observer(){let p=pointer();let e=Echo{request_id:"req-1".into(),target:p.target.clone(),pre_state_digest:p.pre_state_digest.clone(),fencing_epoch:4,observer_id:"node-b".into(),observed_at:12,evidence_digest:"sha256:echo".into()};assert!(p.validate_echo(&e,"node-a",13).is_ok());assert_eq!(p.validate_echo(&e,"node-a",30),Err(MepError::ExpiredPointer));assert_eq!(p.validate_echo(&e,"node-b",13),Err(MepError::SameObserver));}
+ #[test] fn echo_matches_pointer_and_requires_distinct_observer(){let p=pointer();let e=Echo{request_id:"req-1".into(),target:p.target.clone(),pre_state_digest:p.pre_state_digest.clone(),fencing_epoch:4,observer_id:"node-b".into(),observed_at:12,evidence_digest:"sha256:echo".into()};assert!(p.validate_echo(&e,13).is_ok());assert_eq!(p.validate_echo(&e,30),Err(MepError::ExpiredPointer));assert_eq!(p.validate_echo(&e,13),Err(MepError::SameObserver));}
  #[test] fn echo_rejects_target_substitution(){let p=pointer();let mut e=Echo{request_id:"req-1".into(),target:p.target.clone(),pre_state_digest:p.pre_state_digest.clone(),fencing_epoch:4,observer_id:"node-b".into(),observed_at:12,evidence_digest:"sha256:e".into()};e.target.operation="erase".into();assert_eq!(p.validate_echo(&e,"node-a",13),Err(MepError::PointerMismatch));}
  #[test] fn receipt_requires_grant_and_successful_verification(){let p=pointer();let v=Verification{observer_id:"node-b".into(),observed_at:15,post_state_digest:"sha256:after".into(),evidence_digest:"sha256:proof".into(),passed:true};assert_eq!(make_receipt(&p,"",&v),Err(MepError::MissingGrant));let r=make_receipt(&p,"grant-1",&v).unwrap();assert_eq!(r.adapter_version,"1");assert!(r.passed);let mut failed=v.clone();failed.passed=false;assert_eq!(make_receipt(&p,"grant-1",&failed),Err(MepError::VerificationFailed));let mut same=v;same.observer_id="node-a".into();assert_eq!(make_receipt(&p,"grant-1",&same),Err(MepError::InvalidEvidence));}
 }
