@@ -232,7 +232,7 @@ mod tests{
     }
     #[test]fn signature_tampering_and_unknown_publisher_are_rejected(){
         let key=signing();let mut c=catalog(&key);let mut bytes=package(&key);
-        let pos=bytes.iter().position(|b|*b==b's').unwrap();bytes[pos]=b'X';
+        let marker=b"\\"signature\\":\\"";let start=bytes.windows(marker.len()).position(|w|w==marker).unwrap()+marker.len();bytes[start]=if bytes[start]==b'A'{b'B'}else{b'A'};
         assert!(c.import_json(&bytes).is_err());
         let mut unknown=AbilityCatalog::new(BTreeMap::new());
         assert_eq!(unknown.import_json(&package(&key)),Err(AbilityPackageError::UnknownPublisher));
