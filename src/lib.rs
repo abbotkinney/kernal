@@ -62,7 +62,7 @@ impl Capability {
                 .any(|v| v.trim().is_empty() || v.len() > 128)
         {
             return Err(KernelError::InvalidCapability(
-                "input and output names must be non-empty".to_owned(),
+                "capability fields exceed limits or contain empty names".to_owned(),
             ));
         }
         Ok(())
@@ -244,6 +244,38 @@ mod tests {
     }
 
     #[test]
+    fn beacon_rejects_duplicate_capability_ids() {
+        let beacon = Beacon {
+            sender: NodeIdentity { instance_id: "peer-1".to_owned() },
+            capabilities: vec![
+                Capability::new("same.id", "1", &[], &[]),
+                Capability::new("same.id", "2", &[], &[]),
+            ],
+        };
+        assert!(matches!(beacon.validate(), Err(KernelError::InvalidBeacon(_))));
+    }
+
+    #[test]
+    fn beacon_rejects_oversized_capability_list() {
+        let beacon = Beacon {
+            sender: NodeIdentity { instance_id: "peer-1".to_owned() },
+            capabilities: (0..129).map(|i| Capability::new(&format!("cap.{i}"), "1", &[], &[])).collect(),
+        };
+        assert_eq!(beacon.validate(), Err(KernelError::BeaconTooLarge));
+    }
+
+    #[test]
+    fn receive_beacon_rejects_empty_sender_label() {
+        let mut node = Node::new();
+        let beacon = Beacon { sender: NodeIdentity { instance_id: String::new() }, capabilities: vec![] };
+        assert!(matches!(node.receive_beacon(beacon), Err(KernelError::InvalidBeacon(_))));
+    }
+
+    #[test]
+    fn unknown_capability_is_reported_as_absent() {
+        let node = Node::new();
+        assert!(node.capabilities.get("not.installed").is_none());
+    }    #[test]
     fn unknown_capability_is_reported_as_absent() {
         let node = Node::new();
         assert!(node.capabilities.get("not.installed").is_none());
