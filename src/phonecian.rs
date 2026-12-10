@@ -4,7 +4,7 @@
 //! status provider must query the Supervisor's live revocation/lease endpoint;
 //! signature validity alone does not prove that a grant remains active.
 use crate::execution_gate::{ExecutionGrant, ExecutionTarget, Risk};
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use base64::{engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD}, Engine as _};
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -78,6 +78,26 @@ pub enum GrantVerificationError {
     InvalidSignature,
     RevokedOrInactive,
     StatusUnavailable,
+}
+
+/// Decode the public key returned by /.well-known/phonecian-execution-key.
+pub fn decode_supervisor_public_key(encoded:&str)->Result<VerifyingKey,GrantVerificationError>{
+    let bytes=STANDARD.decode(encoded).or_else(|_|STANDARD_NO_PAD.decode(encoded))
+        .or_else(|_|URL_SAFE.decode(encoded)).or_else(|_|URL_SAFE_NO_PAD.decode(encoded))
+        .map_err(|_|GrantVerificationError::InvalidSignatureEncoding)?;
+    let raw:[u8;32]=bytes.try_into().map_err(|_|GrantVerificationError::InvalidSignatureEncoding)?;
+    VerifyingKey::from_bytes(&raw).map_err(|_|GrantVerificationError::InvalidSignatureEncoding)
+}
+
+pub fn keyring_from_public_keys<I>(entries:I)->Result<BTreeMap<String,VerifyingKey>,GrantVerificationError>
+where I:IntoIterator<Item=(String,String)> {
+    let mut keys=BTreeMap::new();
+    for (key_id,encoded) in entries {
+        if !valid_id(&key_id)||keys.insert(key_id,decode_supervisor_public_key(&encoded)?).is_some(){
+            return Err(GrantVerificationError::UnknownKey)
+        }
+    }
+    Ok(keys)
 }
 
 pub trait RevocationStatus: Send + Sync {
@@ -274,6 +294,14 @@ mod tests {
         assert_eq!(authority(&key,true).verify(&grant,10),Err(GrantVerificationError::UnknownKey));
         grant=envelope(&key);grant.signature="%%%".into();
         assert_eq!(authority(&key,true).verify(&grant,10),Err(GrantVerificationError::InvalidSignatureEncoding));
+    }
+    #[test] fn supervisor_public_key_loader_accepts_standard_and_urlsafe_base64() {
+        let key=SigningKey::from_bytes(&[7;32]);
+        let standard=base64::engine::general_purpose::STANDARD.encode(key.verifying_key().to_bytes());
+        let urlsafe=URL_SAFE_NO_PAD.encode(key.verifying_key().to_bytes());
+        assert_eq!(decode_supervisor_public_key(&standard).unwrap(),key.verifying_key());
+        assert_eq!(decode_supervisor_public_key(&urlsafe).unwrap(),key.verifying_key());
+        assert!(keyring_from_public_keys(vec![("key-1".into(),urlsafe)]).is_ok());
     }
     #[test] fn supervisor_status_client_requires_https_and_worker_token() {
         assert!(SupervisorHttpStatusClient::new("http://supervisor.example", "x".repeat(40)).is_err());
