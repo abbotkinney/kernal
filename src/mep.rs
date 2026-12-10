@@ -2,13 +2,15 @@
 //! Execution itself remains owned by an explicitly integrated machine adapter.
 use crate::execution_gate::ExecutionTarget;
 use crate::digest::sha256_fields;
+use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pointer { pub request_id:String, pub requester_node:String, pub target:ExecutionTarget, pub pre_state_digest:String, pub fencing_epoch:u64, pub issued_at:u64, pub expires_at:u64 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Echo { pub request_id:String, pub target:ExecutionTarget, pub pre_state_digest:String, pub fencing_epoch:u64, pub observer_id:String, pub observed_at:u64, pub evidence_digest:String }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Verification { pub observer_id:String, pub observed_at:u64, pub post_state_digest:String, pub evidence_digest:String, pub passed:bool }
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Receipt { pub request_id:String, pub grant_id:String, pub target:ExecutionTarget, pub fencing_epoch:u64, pub pre_state_digest:String, pub post_state_digest:String, pub adapter_id:String, pub adapter_version:String, pub verification_observer:String, pub verification_evidence:String, pub passed:bool, pub record_digest:String }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MepError { InvalidPointer, ExpiredPointer, PointerMismatch, SameObserver, InvalidEvidence, VerificationFailed, MissingGrant }
