@@ -345,6 +345,43 @@ pub trait PhonecianPeerDiscovery:Send+Sync{
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CapabilityRequest {
+    pub subject:SrrTerm,
+    pub predicate:SrrTerm,
+    pub required_schema_version:Option<String>,
+    pub limit:usize,
+}
+/// AIC discovery phase: joins SRR relationship assertions to verified LWeb
+/// descriptors. It creates candidates only; it never grants permission or runs code.
+pub struct AdaptiveInterfaceConstructor<'a> {
+    lweb:&'a dyn LWebResolver,
+    srr:&'a dyn SrrRelationshipRegistry,
+}
+impl<'a> AdaptiveInterfaceConstructor<'a> {
+    pub fn new(lweb:&'a dyn LWebResolver,srr:&'a dyn SrrRelationshipRegistry)->Self{Self{lweb,srr}}
+    pub fn discover(&self,request:&CapabilityRequest,now:u64)->Result<Vec<CapabilityCandidate>,AdapterError>{
+        if !(1..=100).contains(&request.limit){return Err(AdapterError::QueryLimitExceeded)}
+        let assertions=self.srr.by_subject(&request.subject,request.limit)?;
+        let mut candidates=Vec::new();
+        for assertion in assertions {
+            if assertion.predicate!=request.predicate{continue}
+            let SrrTerm::Iri(uri)=&assertion.object else{continue};
+            if !uri.starts_with("lweb://"){continue}
+            match self.lweb.resolve(uri,now){
+                Ok(resource)=>{
+                    if resource.uri!=*uri{return Err(AdapterError::IntegrityFailure)}
+                    if request.required_schema_version.as_ref().is_some_and(|v|v!=&resource.schema_version){continue}
+                    candidates.push(CapabilityCandidate::new(resource,assertion));
+                }
+                Err(AdapterError::NotFound|AdapterError::Expired)=>continue,
+                Err(error)=>return Err(error),
+            }
+        }
+        Ok(candidates)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CapabilityCandidate {
     pub resource: LWebResourceDescriptor,
     pub relationship: SrrAssertion,
@@ -494,6 +531,29 @@ mod tests {
         let rows=client.by_subject(&SrrTerm::Iri("node:1".into()),10).unwrap();
         assert_eq!(rows.len(),1);assert_eq!(rows[0].object,SrrTerm::Literal{value:"ok".into(),datatype:None,language:None});
         assert!(server.join().unwrap().contains("/v1/srr/subject?kind=iri&value=node%3A1&limit=10"));
+    }
+    struct MockLWeb;
+    impl LWebResolver for MockLWeb {
+        fn resolve(&self,uri:&str,now:u64)->Result<LWebResourceDescriptor,AdapterError>{
+            if now>=99{return Err(AdapterError::Expired)}
+            Ok(LWebResourceDescriptor{uri:uri.into(),content_id:format!("sha256:{}", "a".repeat(64)),
+                schema_version:"capability/1".into(),publisher_id:"node-a".into(),generation:1,expires_at:99})
+        }
+    }
+    struct MockSrr(Vec<SrrAssertion>);
+    impl SrrRelationshipRegistry for MockSrr {
+        fn by_subject(&self,_:&SrrTerm,limit:usize)->Result<Vec<SrrAssertion>,AdapterError>{Ok(self.0.iter().take(limit).cloned().collect())}
+        fn by_object(&self,_:&SrrTerm,_:usize)->Result<Vec<SrrAssertion>,AdapterError>{Ok(vec![])}
+        fn by_predicate(&self,_:&SrrTerm,_:usize)->Result<Vec<SrrAssertion>,AdapterError>{Ok(vec![])}
+    }
+    #[test]fn aic_joins_srr_relationships_to_verified_lweb_descriptors_without_authorizing(){
+        let mut rel=assertion();rel.object=SrrTerm::Iri("lweb://mesh/capabilities/1/4".into());
+        let aic=AdaptiveInterfaceConstructor::new(&MockLWeb,&MockSrr(vec![rel]));
+        let request=CapabilityRequest{subject:SrrTerm::Iri("node:a".into()),
+            predicate:SrrTerm::Iri("provides".into()),required_schema_version:Some("capability/1".into()),limit:10};
+        let candidates=aic.discover(&request,10).unwrap();
+        assert_eq!(candidates.len(),1);
+        assert_eq!(candidates[0].evidence_class,"reported-relationship");
     }
     #[test]fn candidate_is_only_reported_evidence_not_permission(){
         let c=CapabilityCandidate::new(resource(),assertion());
