@@ -3,6 +3,7 @@
 //! This module enforces a locally authenticated grant after the host has
 //! verified its Phonecian signature and authoritative revocation state.
 //! It does not itself authenticate signatures or operate hardware.
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
