@@ -175,7 +175,8 @@ struct StatusResponse {
     expires_at: u64,
     fencing_epoch: u64,
     current_epoch: Option<u64>,
-    reason: String,
+    #[serde(rename = "reason")]
+    _reason: String,
 }
 
 impl SupervisorHttpStatusClient {
