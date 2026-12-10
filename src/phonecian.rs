@@ -254,6 +254,12 @@ mod tests {
         grant=envelope(&key);grant.signature="%%%".into();
         assert_eq!(authority(&key,true).verify(&grant,10),Err(GrantVerificationError::InvalidSignatureEncoding));
     }
+    #[test] fn supervisor_status_client_requires_https_and_worker_token() {
+        assert!(SupervisorHttpStatusClient::new("http://supervisor.example", "x".repeat(40)).is_err());
+        assert!(SupervisorHttpStatusClient::new("https://supervisor.example", "short").is_err());
+        assert!(SupervisorHttpStatusClient::new("https://user@supervisor.example", "x".repeat(40)).is_err());
+        assert!(SupervisorHttpStatusClient::new("https://supervisor.example", "x".repeat(40)).is_ok());
+    }
     #[test] fn unavailable_status_service_is_not_treated_as_active() {
         struct Offline;
         impl RevocationStatus for Offline {
