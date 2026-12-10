@@ -7,10 +7,10 @@
 | Project | Owns | Kernel integration |
 |---|---|---|
 | Phonecian Supervisor | worker identity mapping, explicit resource grants, leases, execution profiles, signed low-risk grants, revocation and fencing | `PhonecianGrantAuthority` verifies Ed25519 payloads and checks live grant status over HTTPS |
-| LWeb | `lweb://` resource names, manifest/schema version, generation-safe handles, CID and publisher verification | `LWebResolver` returns a local resolved descriptor; resolution is not permission |
-| RP13 | exact 13-byte v1 reverse-pointer framing and receiver-local state IDs | `Rp13ReferenceAdapter` maps mode-0x2 state IDs through a receiver-local registry |
-| RP13E | versioned extended profiles and local action schema | `Rp13eActionAdapter` parses profile-selected intent; it does not execute actions |
-| Venice Oracle / SRR | typed assertions, subject/object/predicate indexes, provenance and lifecycle history | `SrrRelationshipRegistry` queries are discovery evidence, not operational proof |
+| LWeb | `lweb://` resource names, manifest/schema version, generation-safe handles, CID and publisher verification | Rust resolver crate + loopback `lwebd`; Kernel `LWebHttpClient` returns a verified descriptor, not permission |
+| RP13 | exact 13-byte v1 reverse-pointer framing and receiver-local state IDs | Kernel `LocalRp13Adapter` maps mode-0x2 state IDs through a receiver-local registry; Python/JS shared vectors |
+| RP13E | versioned extended profiles and local action schema | Kernel `LocalRp13eAdapter` parses profile-selected intent; Python/JS/C99 share conformance vectors; no action execution |
+| Venice Oracle / SRR | typed assertions, subject/object/predicate indexes, provenance and lifecycle history | SQLite-backed append-only SRR + loopback read-only API; Kernel `SrrHttpClient` queries all three indexes |
 | Kernel | local capability inventory, adapter lifecycle, MEP execution orchestration, verification and receipts | composes the above without absorbing their authority |
 
 ## Signed Phonecian grant contract
@@ -27,7 +27,7 @@ The Supervisor signs compact JSON with Ed25519. The payload field order is fixed
 8. `lease_id`
 9. `worker_id`
 
-The envelope contains `key_id`, `payload`, and base64url `signature`. Both sides serialize the payload in declared/insertion order with no whitespace. The current Worker restricts IDs and operation strings to ASCII to avoid cross-language JSON canonicalization ambiguity.
+The envelope contains `key_id`, `payload`, and base64url `signature`. Both sides serialize the payload in declared/insertion order with no whitespace. The current Worker restricts IDs and operation strings to ASCII to avoid cross-language JSON canonicalization ambiguity. A shared Node-generated Ed25519 fixture is verified by both the Node test and Rust verifier.
 
 ### Supervisor setup
 
@@ -63,7 +63,7 @@ let mut receipts = FileReceiptSink::open(
 )?;
 ```
 
-The host then calls `MissionHost::run` with a signed grant, the exact Pointer, a machine adapter, an independent verifier, a monotonic clock, the replay store and receipt sink. Supervisor status is checked before preflight and again immediately before the execution permit. A revoked, expired, released, disabled or superseded grant is rejected.
+Use `keyring_from_public_keys` / `decode_supervisor_public_key` for the published key, and `SupervisorHttpStatusClient::new` for live status. The host then calls `MissionHost::run` with a signed grant, the exact Pointer, a machine adapter, an independent verifier, a monotonic clock, the replay store and receipt sink. Supervisor status is checked before preflight and again immediately before the execution permit. A revoked, expired, released, disabled or superseded grant is rejected.
 
 ## Durable local evidence
 
@@ -74,14 +74,14 @@ The host then calls `MissionHost::run` with a signed grant, the exact Pointer, a
 
 ## Resource discovery and semantic lookup
 
-LWeb resolves an exact local reference and validates publisher signature, freshness, generation and content CID. SRR provides three derived lookup directions: subject → outgoing assertions, object → incoming assertions, and predicate → matching pairs. Its canonical assertion/provenance log is distinct from its rebuildable indexes.
+LWeb resolves an exact local reference and validates publisher signature, freshness, generation and content CID. Its `lwebd` API binds to loopback; Kernel uses `LWebHttpClient` (optionally with a bearer token behind a TLS proxy). SRR provides three derived lookup directions: subject → outgoing assertions, object → incoming assertions, and predicate → matching pairs. The SQLite registry stores immutable assertion rows and append-only lifecycle events; its read-only API binds to loopback and Kernel uses `SrrHttpClient`. Its canonical assertion/provenance log is distinct from its rebuildable indexes.
 
 A resolved LWeb resource plus an SRR relationship creates only a `CapabilityCandidate` with evidence class `reported-relationship`. It does not set the resource to healthy, reachable, tested, trusted or authorized. Kernel must probe and test a native interface before activation; Phonecian still authorizes execution separately.
 
 ## RP13 and RP13E semantics
 
-- RP13 mode-0x2 retains its exact 13-byte format. `rev_ptr` resolves an anchor; `state_id` resolves a receiver-local state dictionary entry. The adapter does not reinterpret either as an operation or grant.
-- RP13E `anycast-action-v1` is selected by the locally provisioned `(tpl_id, btn_id)` schema. `opaque-arg-v1` preserves all eight argument bytes. Anycast parsing and routing do not execute a handler or confer Kernel authority.
+- RP13 mode-0x2 retains its exact 13-byte format. `rev_ptr` resolves an anchor; `state_id` resolves a receiver-local state dictionary entry. Kernel's `LocalRp13Adapter` does not reinterpret either as an operation or grant. Shared Python/JavaScript vectors are consumed by Rust tests.
+- RP13E `anycast-action-v1` is selected by the locally provisioned `(tpl_id, btn_id)` schema. `opaque-arg-v1` preserves all eight argument bytes. Kernel, Python, JavaScript and C99 adapters consume shared vectors; Anycast parsing and routing do not execute a handler or confer Kernel authority.
 - The 19-byte RP13E outer envelope and cross-runtime RP13E conformance are not implemented by these adapters.
 
 ## MEP order and fail-closed behavior
@@ -98,16 +98,25 @@ A resolved LWeb resource plus an SRR relationship creates only a `CapabilityCand
 
 Any uncertain adapter failure stops; no automatic fallback or assumed rollback occurs. A successful lookup, SRR assertion, signed advertisement, lease, or receipt is never substituted for the other evidence classes.
 
+## Ability packages and explicit binding
+
+Kernel now has a strict signed JSON ability package codec. Packages are data-only descriptors; unknown/duplicate fields, oversized packages and invalid signatures are rejected. Import creates an unbound candidate. The operator/runtime must explicitly bind an exact machine/resource/operation/adapter version, run local tests with a full SHA-256 evidence digest, and then activate. Activation is not execution permission; Phonecian grants remain mandatory.
+
+Phonecian's existing `DurableAuthenticatedDiscovery` verifies Ed25519 advertisements and persists per-origin sequence high-water marks before publishing staged cache changes. The Kernel adapter contract consumes only verified peer records; it does not infer physical adjacency from gossip.
+
+A simulated two-node integration test now exercises Node A → Phonecian-signed grant → Node B execution → independent Node C verification, then restarts Node B and proves the same grant cannot execute twice. This is a software simulation, not a physical-node test.
+
 ## Verification and remaining gates
 
 CI is configured for Kernel formatting/tests/Clippy; LWeb Rust tests/Clippy; Oracle SRR and Web4 adapter tests; RP13 v1 Python tests; RP13E profile adapter and table-demo tests; Phonecian workspace tests, Supervisor TypeScript typecheck and D1 schema tests.
 
 Still required before a production-connected mesh:
-- CI must complete with usable logs and passing results.
+- All GitHub CI workflows must complete with usable logs and passing results; no pass is claimed until observed.
 - Deploy the Supervisor migration and configure real keys/worker bindings under operator control.
-- Supply authenticated runtime bridges implementing the Kernel LWeb/SRR/RP13/RP13E traits.
-- Bind a real independent verifier and a tested machine adapter.
-- Perform two-node replay, revocation, fencing, failure-recovery and conformance tests.
-- Verify storage permissions, backup/recovery and signer-key rotation.
+- Wire the Phonecian peer-discovery contract to the chosen runtime transport and identity provider.
+- Bind a real independent verifier and a tested machine adapter; no real hardware adapter is included.
+- Perform two-physical-node replay, revocation, fencing, failure-recovery and transport conformance tests.
+- Verify storage permissions, backup/recovery, stale-lock recovery and signer-key rotation.
+- Configure TLS reverse proxies and bearer authentication for any non-loopback LWeb/SRR exposure.
 
 No service deployment, D1 migration, physical machine operation, or production authorization is performed by this branch.
