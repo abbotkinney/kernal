@@ -334,6 +334,81 @@ mod tests {
                 source_ref:"lweb://mesh/evidence/1/1".into(),schema_version:"srr/0.1".into(),
                 evidence_digest:None},lifecycle:"asserted".into()}
     }
+    fn decode_hex(value:&str)->Vec<u8>{
+        value.as_bytes().chunks_exact(2).map(|pair|{
+            let s=std::str::from_utf8(pair).unwrap();u8::from_str_radix(s,16).unwrap()
+        }).collect()
+    }
+    #[test]fn rust_rp13_adapter_conforms_to_shared_python_javascript_vectors(){
+        let fixture:serde_json::Value=serde_json::from_str(include_str!("../tests/fixtures/rp13_reverse_pointer_v1.json")).unwrap();
+        let anchors=fixture["anchors"].as_array().unwrap().iter().map(|a|Rp13Anchor{
+            latitude_e7:a["lat_e7"].as_i64().unwrap() as i32,
+            longitude_e7:a["lon_e7"].as_i64().unwrap() as i32,
+        }).collect::<Vec<_>>();
+        for case in fixture["cases"].as_array().unwrap(){
+            let frame=decode_hex(case["frame_hex"].as_str().unwrap());
+            let expected_error=case.get("expected_error").and_then(|v|v.as_str());
+            let state_id=case.get("expected").and_then(|v|v.get("state_id")).and_then(|v|v.as_u64()).unwrap_or(17) as u16;
+            let states=BTreeMap::from([(state_id,Rp13StateBinding{
+                machine_id:"node-a".into(),resource_id:"sensor-a".into(),
+                state_digest:format!("sha256:{}", "a".repeat(64)),schema_version:"state/1".into(),generation:1
+            })]);
+            let adapter=LocalRp13Adapter::new(anchors.clone(),states);
+            let result=adapter.resolve_state_reference(&frame);
+            if let Some(error)=expected_error{
+                let expected=if error.contains("not a reverse-pointer"){AdapterError::InvalidProfile}else{AdapterError::InvalidReference};
+                assert_eq!(result,Err(expected),"{}",case["id"]);
+                continue;
+            }
+            let decoded=result.unwrap();
+            let expected=&case["expected"];
+            assert_eq!(decoded.node_id,expected["node"].as_u64().unwrap() as u8);
+            assert_eq!(decoded.anchor_index,expected["rev_ptr"].as_u64().unwrap() as u16);
+            assert_eq!(decoded.state_id,expected["state_id"].as_u64().unwrap() as u16);
+            assert_eq!(decoded.latitude_e7,expected["lat_e7"].as_i64().unwrap() as i32);
+            assert_eq!(decoded.longitude_e7,expected["lon_e7"].as_i64().unwrap() as i32);
+        }
+    }
+    #[test]fn rust_rp13e_adapter_conforms_to_shared_python_javascript_c_vectors(){
+        let fixture:serde_json::Value=serde_json::from_str(include_str!("../tests/fixtures/rp13e_anycast_v1.json")).unwrap();
+        for case in fixture["cases"].as_array().unwrap(){
+            let tpl=case["tpl_id"].as_u64().unwrap() as u8;
+            let btn=case["btn_id"].as_u64().unwrap() as u8;
+            let profile=match case["profile"].as_str(){
+                Some("opaque-arg-v1")=>Some(Rp13eProfile::OpaqueArgV1),
+                Some("anycast-action-v1")=>Some(Rp13eProfile::AnycastActionV1),
+                _=>None,
+            };
+            let schemas=profile.map(|p|vec![Rp13eActionSchema{template_id:tpl,button_id:btn,profile:p}]).unwrap_or_default();
+            let handlers=case["handlers"].as_array().unwrap().iter().map(|v|v.as_u64().unwrap() as u16).collect();
+            let adapter=LocalRp13eAdapter::new(schemas,handlers,case["relay_eligible"].as_bool().unwrap());
+            let raw=decode_hex(case["args_hex"].as_str().unwrap());
+            let args:[u8;8]=raw.try_into().unwrap();
+            let result=adapter.parse_action(case["sender_id"].as_u64().unwrap() as u16,tpl,btn,args);
+            if let Some(error)=case.get("expected_error").and_then(|v|v.as_str()){
+                let expected=if error=="DROP_BAD_ID"{AdapterError::InvalidReference}else{AdapterError::InvalidProfile};
+                assert_eq!(result,Err(expected),"{}",case["id"]);
+                continue;
+            }
+            let intent=result.unwrap();
+            let expected=&case["expected"];
+            match (&intent,expected["kind"].as_str().unwrap()){
+                (Rp13eIntent::Opaque{args,..},"opaque")=>{
+                    assert_eq!(args.to_vec(),decode_hex(expected["opaque_arg_hex"].as_str().unwrap()));
+                }
+                (Rp13eIntent::Anycast{destination_id,sub_args,..},"anycast")=>{
+                    assert_eq!(*destination_id,expected["destination"].as_u64().unwrap() as u16);
+                    assert_eq!(sub_args.to_vec(),decode_hex(expected["sub_arg_hex"].as_str().unwrap()));
+                    let route=adapter.route_action(&intent).unwrap();
+                    let route_name=match route{Rp13eRoute::LocalHandler=>"local-handler",
+                        Rp13eRoute::ForwardOriginalUnchanged=>"forward-unchanged",
+                        Rp13eRoute::RejectPrerequisiteMismatch=>"drop-prereq-mismatch"};
+                    assert_eq!(route_name,expected["route"].as_str().unwrap());
+                }
+                _=>panic!("intent/profile mismatch for {}",case["id"]),
+            }
+        }
+    }
     #[test]fn candidate_is_only_reported_evidence_not_permission(){
         let c=CapabilityCandidate::new(resource(),assertion());
         assert_eq!(c.evidence_class,"reported-relationship");assert!(!c.resource.uri.is_empty());
