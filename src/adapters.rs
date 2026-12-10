@@ -2,7 +2,8 @@
 //!
 //! These adapters return resource references, relationship assertions and
 //! parsed intents. None of them grants permission or executes an operation.
-use serde::{Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use std::io::Read;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
@@ -71,7 +72,7 @@ impl LWebResolver for LWebHttpClient {
             Err(ureq::Error::Status(400,_))=>return Err(AdapterError::InvalidReference),
             Err(_)=>return Err(AdapterError::RegistryUnavailable),
         };
-        let value:LWebResolveResponse=response.into_json().map_err(|_|AdapterError::RegistryUnavailable)?;
+        let value:LWebResolveResponse=read_json_bounded(response,16*1024)?;
         if value.uri!=uri||!valid_sha256(&value.content_id)||value.expires_at<=now
             ||value.publisher_id.is_empty()||value.schema_version.is_empty(){
             return Err(AdapterError::IntegrityFailure)
@@ -155,7 +156,7 @@ impl SrrHttpClient {
         Ok(Self{base_url:base.to_owned(),bearer,agent})
     }
     fn query(&self,direction:&str,term:&SrrTerm,limit:usize)->Result<Vec<SrrAssertion>,AdapterError>{
-        if !(1..=100).contains(&limit){return Err(AdapterError::QueryLimitExceeded)}
+        if !(1..=100).contains(&limit)||term_text_len(term)>1024{return Err(AdapterError::QueryLimitExceeded)}
         let mut pairs=Vec::new();
         match term{
             SrrTerm::Iri(value)=>{pairs.push(("kind","iri".to_owned()));pairs.push(("value",value.clone()));}
@@ -176,7 +177,7 @@ impl SrrHttpClient {
             Err(ureq::Error::Status(400,_))=>return Err(AdapterError::InvalidReference),
             Err(_)=>return Err(AdapterError::RegistryUnavailable),
         };
-        let body:SrrQueryResponse=response.into_json().map_err(|_|AdapterError::RegistryUnavailable)?;
+        let body:SrrQueryResponse=read_json_bounded(response,2*1024*1024)?;
         if body.assertions.len()>limit{return Err(AdapterError::QueryLimitExceeded)}
         Ok(body.assertions)
     }
@@ -186,6 +187,13 @@ impl SrrRelationshipRegistry for SrrHttpClient {
     fn by_object(&self,t:&SrrTerm,l:usize)->Result<Vec<SrrAssertion>,AdapterError>{self.query("object",t,l)}
     fn by_predicate(&self,t:&SrrTerm,l:usize)->Result<Vec<SrrAssertion>,AdapterError>{self.query("predicate",t,l)}
 }
+fn read_json_bounded<T:DeserializeOwned>(response:ureq::Response,max:usize)->Result<T,AdapterError>{
+    let mut reader=response.into_reader();let mut bytes=Vec::new();
+    reader.take((max+1) as u64).read_to_end(&mut bytes).map_err(|_|AdapterError::RegistryUnavailable)?;
+    if bytes.len()>max{return Err(AdapterError::QueryLimitExceeded)}
+    serde_json::from_slice(&bytes).map_err(|_|AdapterError::RegistryUnavailable)
+}
+fn term_text_len(term:&SrrTerm)->usize{match term{SrrTerm::Iri(v)=>v.len(),SrrTerm::Literal{value,datatype,language}=>value.len()+datatype.as_ref().map_or(0,String::len)+language.as_ref().map_or(0,String::len)}}
 fn encode_query_component(value:&str)->String{
     let mut out=String::new();
     for b in value.bytes(){
