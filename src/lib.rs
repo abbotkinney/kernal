@@ -282,10 +282,6 @@ mod tests {
     fn unknown_capability_is_reported_as_absent() {
         let node = Node::new();
         assert!(node.capabilities.get("not.installed").is_none());
-    }    #[test]
-    fn unknown_capability_is_reported_as_absent() {
-        let node = Node::new();
-        assert!(node.capabilities.get("not.installed").is_none());
     }
 }
 
