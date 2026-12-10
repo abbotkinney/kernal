@@ -56,8 +56,10 @@ impl Capability {
                 "capability id and version must be non-empty".to_owned(),
             ));
         }
-        if self.inputs.iter().any(|v| v.trim().is_empty())
-            || self.outputs.iter().any(|v| v.trim().is_empty())
+        if self.id.len() > 128 || self.version.len() > 64
+            || self.inputs.len() > 64 || self.outputs.len() > 64 || self.dependencies.len() > 64
+            || self.inputs.iter().chain(self.outputs.iter()).chain(self.dependencies.iter())
+                .any(|v| v.trim().is_empty() || v.len() > 128)
         {
             return Err(KernelError::InvalidCapability(
                 "input and output names must be non-empty".to_owned(),
@@ -73,10 +75,33 @@ pub struct Beacon {
     pub capabilities: Vec<Capability>,
 }
 
+impl Beacon {
+    /// Structural validation only. This does not authenticate the sender.
+    pub fn validate(&self) -> Result<(), KernelError> {
+        if self.sender.instance_id.trim().is_empty() || self.sender.instance_id.len() > 128 {
+            return Err(KernelError::InvalidBeacon("invalid sender label".to_owned()));
+        }
+        if self.capabilities.len() > 128 {
+            return Err(KernelError::BeaconTooLarge);
+        }
+        let mut ids = std::collections::BTreeSet::new();
+        for capability in &self.capabilities {
+            capability.validate()?;
+            if !ids.insert(capability.id.as_str()) {
+                return Err(KernelError::InvalidBeacon("duplicate capability id".to_owned()));
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum KernelError {
     InvalidCapability(String),
     DuplicateCapability(String),
+    InvalidBeacon(String),
+    BeaconTooLarge,
+    PeerCacheFull,
 }
 
 #[derive(Default, Debug)]
@@ -87,6 +112,9 @@ pub struct CapabilityRegistry {
 impl CapabilityRegistry {
     pub fn register(&mut self, capability: Capability) -> Result<(), KernelError> {
         capability.validate()?;
+        if self.entries.len() >= 256 {
+            return Err(KernelError::InvalidCapability("registry capacity exceeded".to_owned()));
+        }
         if self.entries.contains_key(&capability.id) {
             return Err(KernelError::DuplicateCapability(capability.id));
         }
@@ -135,9 +163,13 @@ impl Node {
         }
     }
 
-    pub fn receive_beacon(&mut self, beacon: Beacon) {
-        self.peer_cache
-            .insert(beacon.sender.instance_id, beacon.capabilities);
+    pub fn receive_beacon(&mut self, beacon: Beacon) -> Result<(), KernelError> {
+        beacon.validate()?;
+        if !self.peer_cache.contains_key(&beacon.sender.instance_id) && self.peer_cache.len() >= 256 {
+            return Err(KernelError::PeerCacheFull);
+        }
+        self.peer_cache.insert(beacon.sender.instance_id, beacon.capabilities);
+        Ok(())
     }
 
     pub fn cached_capability(&self, peer_id: &str, capability_id: &str) -> Option<&Capability> {
@@ -203,7 +235,7 @@ mod tests {
         let beacon = provider.beacon();
         let provider_id = provider.identity.instance_id.clone();
         let mut peer = Node::new();
-        peer.receive_beacon(beacon);
+        peer.receive_beacon(beacon).unwrap();
 
         let discovered = peer
             .cached_capability(&provider_id, "math.multiply")
@@ -223,6 +255,9 @@ impl std::fmt::Display for KernelError {
         match self {
             KernelError::InvalidCapability(message) => write!(formatter, "invalid capability: {message}"),
             KernelError::DuplicateCapability(id) => write!(formatter, "duplicate capability: {id}"),
+            KernelError::InvalidBeacon(message) => write!(formatter, "invalid beacon: {message}"),
+            KernelError::BeaconTooLarge => write!(formatter, "beacon exceeds capacity limit"),
+            KernelError::PeerCacheFull => write!(formatter, "peer cache capacity exceeded"),
         }
     }
 }
