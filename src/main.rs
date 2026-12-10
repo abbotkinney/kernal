@@ -1,13 +1,27 @@
 use serde::{Deserialize, Serialize};
 use std::env;
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::net::SocketAddr;
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::time::Duration;
 use venice_kernel::{Beacon, Capability, Node};
 
+const MAX_FRAME_BYTES: usize = 64 * 1024;
+const MAX_CACHE_BYTES: u64 = 64 * 1024;
+
+fn read_bounded_line<R: BufRead>(reader: &mut R) -> io::Result<String> {
+    let mut line = String::new();
+    reader.take((MAX_FRAME_BYTES + 1) as u64).read_line(&mut line)?;
+    if line.len() > MAX_FRAME_BYTES || !line.ends_with('\n') {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "frame exceeds limit or lacks terminator"));
+    }
+    Ok(line)
+}
+
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Request {
     operation: String,
     capability_id: String,
@@ -15,6 +29,7 @@ struct Request {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Response {
     beacon: Beacon,
     result: Option<i64>,
@@ -22,7 +37,11 @@ struct Response {
 }
 
 fn run_server(address: &str) -> Result<(), Box<dyn std::error::Error>> {
-    let listener = TcpListener::bind(address)?;
+    let socket: SocketAddr = address.parse()?;
+    if !socket.ip().is_loopback() {
+        return Err("unauthenticated demo server may bind only to loopback".into());
+    }
+    let listener = TcpListener::bind(socket)?;
     println!("READY={}", listener.local_addr()?);
     std::io::stdout().flush()?;
 
@@ -30,9 +49,12 @@ fn run_server(address: &str) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(connection) = listener.incoming().next() {
         let mut stream = connection?;
         stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-        let mut line = String::new();
-        BufReader::new(stream.try_clone()?).read_line(&mut line)?;
+        let mut reader = BufReader::new(stream.try_clone()?);
+        let line = read_bounded_line(&mut reader)?;
         let request: Request = serde_json::from_str(&line)?;
+        if request.operation.len() > 32 || request.capability_id.len() > 128 || request.args.len() > 16 {
+            return Err("request exceeds field limits".into());
+        }
 
         let mut provider = Node::new();
         provider.capabilities.register(Capability::new(
@@ -68,9 +90,10 @@ fn run_client(address: &str, cache_path: &str) -> Result<(), Box<dyn std::error:
     stream.write_all(b"\n")?;
     stream.flush()?;
 
-    let mut line = String::new();
-    BufReader::new(stream).read_line(&mut line)?;
+    let mut reader = BufReader::new(stream);
+    let line = read_bounded_line(&mut reader)?;
     let response: Response = serde_json::from_str(&line)?;
+    response.beacon.validate()?;
     let peer_id = response.beacon.sender.instance_id.clone();
 
     if !response.beacon.capabilities.iter().any(|c| c.id == "math.multiply") {
@@ -96,8 +119,13 @@ fn run_client(address: &str, cache_path: &str) -> Result<(), Box<dyn std::error:
 }
 
 fn check_cache(cache_path: &str, peer_id: &str, capability_id: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let metadata = fs::metadata(cache_path)?;
+    if metadata.len() > MAX_CACHE_BYTES {
+        return Err("cached beacon exceeds size limit".into());
+    }
     let bytes = fs::read(cache_path)?;
     let beacon: Beacon = serde_json::from_slice(&bytes)?;
+    beacon.validate()?;
     if beacon.sender.instance_id != peer_id {
         return Err("cached peer identity did not match".into());
     }
