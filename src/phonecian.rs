@@ -8,6 +8,7 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -131,6 +132,68 @@ impl<R: RevocationStatus> GrantAuthority for PhonecianGrantAuthority<R> {
             Ok(false) => Err(GrantVerificationError::RevokedOrInactive),
             Err(_) => Err(GrantVerificationError::StatusUnavailable),
         }
+    }
+}
+
+
+/// HTTPS client for the Supervisor's live grant-status endpoint.
+/// The worker token is a least-privilege Phonecian worker credential, not an admin token.
+pub struct SupervisorHttpStatusClient {
+    base_url: String,
+    worker_token: String,
+    agent: ureq::Agent,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StatusResponse {
+    grant_id: String,
+    worker_id: String,
+    lease_id: String,
+    active: bool,
+    expires_at: u64,
+    fencing_epoch: u64,
+    current_epoch: u64,
+}
+
+impl SupervisorHttpStatusClient {
+    pub fn new(base_url: &str, worker_token: impl Into<String>) -> Result<Self, String> {
+        let base = base_url.trim_end_matches('/');
+        let authority = base.strip_prefix("https://").ok_or_else(|| "Supervisor URL must use HTTPS".to_owned())?;
+        if authority.is_empty() || authority.contains('@') || authority.contains(char::is_whitespace)
+            || authority.contains('?') || authority.contains('#') || authority.contains('/') {
+            return Err("Supervisor URL must be an HTTPS origin without credentials or path".into());
+        }
+        let token = worker_token.into();
+        if token.len() < 32 { return Err("Phonecian worker token is too short".into()); }
+        let agent = ureq::AgentBuilder::new()
+            .timeout_connect(Duration::from_secs(3))
+            .timeout_read(Duration::from_secs(3))
+            .timeout_write(Duration::from_secs(3))
+            .build();
+        Ok(Self { base_url: base.to_owned(), worker_token: token, agent })
+    }
+}
+
+impl RevocationStatus for SupervisorHttpStatusClient {
+    fn is_active(&self, grant_id: &str, worker_id: &str, lease_id: &str, now: u64) -> Result<bool, String> {
+        if !valid_id(grant_id) || !valid_id(worker_id) || !valid_id(lease_id) {
+            return Ok(false);
+        }
+        let url = format!("{}/v1/supervisor/execution-grants/{}/status", self.base_url, grant_id);
+        let response = match self.agent.get(&url)
+            .set("Authorization", &format!("Bearer {}", self.worker_token))
+            .set("Accept", "application/json")
+            .call() {
+                Ok(response) => response,
+                Err(ureq::Error::Status(404, _)) => return Ok(false),
+                Err(error) => return Err(format!("Supervisor status request failed: {error}")),
+            };
+        let status: StatusResponse = response.into_json()
+            .map_err(|error| format!("Supervisor status response invalid: {error}"))?;
+        Ok(status.grant_id == grant_id && status.worker_id == worker_id
+            && status.lease_id == lease_id && status.active
+            && status.expires_at > now && status.current_epoch == status.fencing_epoch)
     }
 }
 
