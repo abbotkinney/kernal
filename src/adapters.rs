@@ -548,7 +548,8 @@ mod tests {
     }
     #[test]fn aic_joins_srr_relationships_to_verified_lweb_descriptors_without_authorizing(){
         let mut rel=assertion();rel.object=SrrTerm::Iri("lweb://mesh/capabilities/1/4".into());
-        let aic=AdaptiveInterfaceConstructor::new(&MockLWeb,&MockSrr(vec![rel]));
+        let lweb=MockLWeb;let srr=MockSrr(vec![rel]);
+        let aic=AdaptiveInterfaceConstructor::new(&lweb,&srr);
         let request=CapabilityRequest{subject:SrrTerm::Iri("node:a".into()),
             predicate:SrrTerm::Iri("provides".into()),required_schema_version:Some("capability/1".into()),limit:10};
         let candidates=aic.discover(&request,10).unwrap();
