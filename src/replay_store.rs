@@ -64,8 +64,9 @@ impl FileGrantReplayStore {
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Err(ReplayStoreError::Locked),
             Err(e) => return Err(ReplayStoreError::Io(e)),
         };
-        writeln!(lock_file, "pid={}", std::process::id())?;
-        lock_file.sync_all()?;
+        if let Err(error)=writeln!(lock_file, "pid={}", std::process::id()).and_then(|_|lock_file.sync_all()) {
+            drop(lock_file);let _=fs::remove_file(&lock_path);return Err(ReplayStoreError::Io(error));
+        }
 
         let loaded = Self::load(&path);
         let consumed = match loaded {
@@ -125,6 +126,8 @@ impl GrantReplayStore for FileGrantReplayStore {
         if consumed.contains(grant_id) { return Err(ReplayStoreError::Replay); }
         if consumed.len() >= MAX_GRANTS { return Err(ReplayStoreError::CapacityFull); }
         let mut file = self.file.lock().map_err(|_| ReplayStoreError::Corrupt)?;
+        let line_bytes=grant_id.len() as u64+1;
+        if file.metadata()?.len().saturating_add(line_bytes)>MAX_LOG_BYTES{return Err(ReplayStoreError::CapacityFull)}
         file.write_all(grant_id.as_bytes())?;
         file.write_all(b"\n")?;
         file.sync_all()?;
