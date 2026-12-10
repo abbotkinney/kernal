@@ -72,6 +72,8 @@ impl ExecutionGate {
             consumed: BTreeSet::new(), revoked: BTreeSet::new() }
     }
 
+    pub fn node_id(&self) -> &str { &self.node_id }
+
     pub fn advance_epoch(&mut self, epoch: u64) -> Result<(), GateError> {
         if epoch < self.current_epoch { return Err(GateError::EpochMovedBackwards); }
         self.current_epoch = epoch;
