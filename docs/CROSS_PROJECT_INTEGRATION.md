@@ -63,7 +63,7 @@ let mut receipts = FileReceiptSink::open(
 )?;
 ```
 
-Use `keyring_from_public_keys` / `decode_supervisor_public_key` for the published key, and `SupervisorHttpStatusClient::new` for live status. The host then calls `MissionHost::run` with a signed grant, the exact Pointer, a machine adapter, an independent verifier, a monotonic clock, the replay store and receipt sink. Supervisor status is checked before preflight and again immediately before the execution permit. A revoked, expired, released, disabled or superseded grant is rejected.
+Use `keyring_from_public_keys` / `decode_supervisor_public_key` for the published key, and `SupervisorHttpStatusClient::new` for live status. The host then calls `MissionHost::run` with a signed grant, the exact Pointer, a machine adapter, an independent verifier, a monotonic clock, the replay store and receipt sink. Immediately before execution, Phonecian atomically consumes the grant after rechecking lease, node binding, profile, policy and fencing epoch; the local replay journal adds a second barrier. Supervisor status is checked before preflight and again immediately before the execution permit. A revoked, expired, released, disabled or superseded grant is rejected.
 
 ## Durable local evidence
 
