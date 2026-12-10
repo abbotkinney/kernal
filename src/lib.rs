@@ -307,3 +307,10 @@ pub mod digest;
 pub mod mep;
 /// Explicit mission execution and verification orchestration.
 pub mod mission;
+
+/// Typed LWeb, RP13, RP13E and SRR adapter contracts.
+pub mod adapters;
+/// Phonecian Supervisor Ed25519 execution-grant verifier.
+pub mod phonecian;
+/// Durable one-shot execution-grant replay protection.
+pub mod replay_store;
