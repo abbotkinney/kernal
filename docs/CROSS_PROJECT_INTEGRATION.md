@@ -123,3 +123,8 @@ No service deployment, D1 migration, physical machine operation, or production a
 
 
 The Kernel AIC discovery implementation is `AdaptiveInterfaceConstructor` in `src/adapters.rs`: it performs a bounded SRR subject lookup, filters the requested predicate, resolves only LWeb object URIs, enforces an optional schema-version requirement, and returns reported-relationship candidates. Actual adapter binding/testing/activation remains a separate local workflow.
+
+
+## Risk classification
+
+MissionHost does not accept a caller-supplied risk label. It requires a local `RiskAssessor` for the exact adapter ID and native operation. The `StaticOperationRiskTable` fails closed when no classification exists, and the assessed risk must fit inside the signed Phonecian grant ceiling before the Supervisor consumes the grant. This prevents an untrusted request or a machine's self-declared risk from downgrading an operation.
