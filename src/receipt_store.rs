@@ -154,6 +154,7 @@ fn valid_sha256(value:&str)->bool{
 }
 fn valid_receipt(r:&Receipt)->bool{
     r.passed&&!r.request_id.is_empty()&&!r.grant_id.is_empty()
+        &&r.adapter_id==r.target.adapter_id&&r.adapter_version==r.target.adapter_version
         &&r.record_digest==recompute_receipt_digest(r)
         &&valid_sha256(&r.pre_state_digest)
         &&valid_sha256(&r.post_state_digest)
