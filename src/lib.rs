@@ -4,13 +4,14 @@
 //! network reachability, cryptographic identity, authorization, or execution
 //! of acquired code. Those boundaries will be added as separately tested layers.
 
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 static INSTANCE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NodeIdentity {
     /// Runtime-unique instance label; not a cryptographic identity.
     pub instance_id: String,
@@ -29,7 +30,7 @@ impl NodeIdentity {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Capability {
     pub id: String,
     pub version: String,
@@ -66,7 +67,7 @@ impl Capability {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Beacon {
     pub sender: NodeIdentity,
     pub capabilities: Vec<Capability>,
