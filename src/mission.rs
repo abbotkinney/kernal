@@ -1,7 +1,7 @@
 //! Explicit mission orchestration across authority, discovery, adapter,
 //! independent verification, and durable receipt boundaries.
 use crate::execution_gate::{ExecutionGate, ExecutionGrant, ExecutionTarget, GateError, Permit, Risk};
-use crate::mep::{make_receipt, Echo, EchoSource as _, MepError, Pointer, Receipt, Verification};
+use crate::mep::{make_receipt, Echo, MepError, Pointer, Receipt, Verification};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MissionError {
