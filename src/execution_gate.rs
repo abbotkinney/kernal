@@ -23,9 +23,11 @@ pub struct ExecutionTarget {
 
 impl ExecutionTarget {
     pub fn validate(&self) -> Result<(), GateError> {
+        let digest = self.parameters_digest.strip_prefix("sha256:");
         if [&self.machine_id, &self.resource, &self.operation,
             &self.parameters_digest, &self.adapter_id, &self.adapter_version]
-            .iter().any(|v| v.trim().is_empty()) || !self.parameters_digest.starts_with("sha256:") {
+            .iter().any(|v| v.trim().is_empty())
+            || !digest.is_some_and(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())) {
             return Err(GateError::InvalidTarget);
         }
         Ok(())
