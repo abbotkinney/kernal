@@ -153,14 +153,15 @@ struct StatusResponse {
     active: bool,
     expires_at: u64,
     fencing_epoch: u64,
-    current_epoch: u64,
+    current_epoch: Option<u64>,
+    reason: String,
 }
 
 impl SupervisorHttpStatusClient {
     pub fn new(base_url: &str, worker_token: impl Into<String>) -> Result<Self, String> {
         let base = base_url.trim_end_matches('/');
         let authority = base.strip_prefix("https://").ok_or_else(|| "Supervisor URL must use HTTPS".to_owned())?;
-        if authority.is_empty() || authority.contains('@') || authority.contains(char::is_whitespace)
+        if authority.is_empty() || authority.contains('@') || authority.bytes().any(|b| b.is_ascii_whitespace())
             || authority.contains('?') || authority.contains('#') || authority.contains('/') {
             return Err("Supervisor URL must be an HTTPS origin without credentials or path".into());
         }
@@ -193,7 +194,7 @@ impl RevocationStatus for SupervisorHttpStatusClient {
             .map_err(|error| format!("Supervisor status response invalid: {error}"))?;
         Ok(status.grant_id == grant_id && status.worker_id == worker_id
             && status.lease_id == lease_id && status.active
-            && status.expires_at > now && status.current_epoch == status.fencing_epoch)
+            && status.expires_at > now && status.current_epoch == Some(status.fencing_epoch))
     }
 }
 
