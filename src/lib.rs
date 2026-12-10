@@ -12,6 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 static INSTANCE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct NodeIdentity {
     /// Runtime-unique instance label; not a cryptographic identity.
     pub instance_id: String,
@@ -31,6 +32,7 @@ impl NodeIdentity {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Capability {
     pub id: String,
     pub version: String,
@@ -70,6 +72,7 @@ impl Capability {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Beacon {
     pub sender: NodeIdentity,
     pub capabilities: Vec<Capability>,
@@ -144,7 +147,7 @@ pub struct Node {
     pub identity: NodeIdentity,
     pub capabilities: CapabilityRegistry,
     /// Descriptions learned from peers. Cached descriptions are data only.
-    pub peer_cache: BTreeMap<String, Vec<Capability>>,
+    peer_cache: BTreeMap<String, Vec<Capability>>,
 }
 
 impl Node {
@@ -170,6 +173,10 @@ impl Node {
         }
         self.peer_cache.insert(beacon.sender.instance_id, beacon.capabilities);
         Ok(())
+    }
+
+    pub fn peer_count(&self) -> usize {
+        self.peer_cache.len()
     }
 
     pub fn cached_capability(&self, peer_id: &str, capability_id: &str) -> Option<&Capability> {
