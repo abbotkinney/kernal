@@ -455,6 +455,46 @@ mod tests {
         assert_eq!(peer.evidence_class,"ed25519-authenticated-advertisement");
         // No direct-neighbor or reachability field exists in this data type.
     }
+    #[test]
+    fn lweb_http_client_parses_verified_local_descriptor(){
+        use std::io::{Read,Write};
+        use std::net::TcpListener;
+        use std::thread;
+        let listener=TcpListener::bind("127.0.0.1:0").unwrap();
+        let address=listener.local_addr().unwrap();
+        let body=format!(r#"{{"uri":"lweb://mesh/capabilities/1/4","content_id":"sha256:{}","schema_version":"capability/1","publisher_id":"node-a","generation":1,"expires_at":99}}"#,"a".repeat(64));
+        let expected=body.clone();
+        let server=thread::spawn(move||{
+            let (mut stream,_)=listener.accept().unwrap();let mut request=[0u8;2048];
+            let n=stream.read(&mut request).unwrap();let request=String::from_utf8_lossy(&request[..n]).to_string();
+            let response=format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",expected.len(),expected);
+            stream.write_all(response.as_bytes()).unwrap();request
+        });
+        let client=LWebHttpClient::new(&format!("http://{address}")).unwrap();
+        let resolved=client.resolve("lweb://mesh/capabilities/1/4",10).unwrap();
+        assert_eq!(resolved.generation,1);assert_eq!(resolved.publisher_id,"node-a");
+        assert!(server.join().unwrap().contains("/v1/resolve?uri=lweb%3A%2F%2Fmesh%2Fcapabilities%2F1%2F4"));
+    }
+
+    #[test]
+    fn srr_http_client_deserializes_all_three_term_directions(){
+        use std::io::{Read,Write};
+        use std::net::TcpListener;
+        use std::thread;
+        let listener=TcpListener::bind("127.0.0.1:0").unwrap();let address=listener.local_addr().unwrap();
+        let body=r#"{"assertions":[{"assertion_id":"a1","subject":{"Iri":"node:1"},"predicate":{"Iri":"provides"},"object":{"Literal":{"value":"ok","datatype":null,"language":null}},"provenance":{"asserted_by":"node-a","asserted_at":10,"source_ref":"lweb://mesh/evidence/1/1","schema_version":"srr/0.1","evidence_digest":null},"lifecycle":"asserted"}]}"#.to_owned();
+        let expected=body.clone();
+        let server=thread::spawn(move||{
+            let (mut stream,_)=listener.accept().unwrap();let mut request=[0u8;2048];
+            let n=stream.read(&mut request).unwrap();let request=String::from_utf8_lossy(&request[..n]).to_string();
+            let response=format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",expected.len(),expected);
+            stream.write_all(response.as_bytes()).unwrap();request
+        });
+        let client=SrrHttpClient::new(&format!("http://{address}")).unwrap();
+        let rows=client.by_subject(&SrrTerm::Iri("node:1".into()),10).unwrap();
+        assert_eq!(rows.len(),1);assert_eq!(rows[0].object,SrrTerm::Literal{value:"ok".into(),datatype:None,language:None});
+        assert!(server.join().unwrap().contains("/v1/srr/subject?kind=iri&value=node%3A1&limit=10"));
+    }
     #[test]fn candidate_is_only_reported_evidence_not_permission(){
         let c=CapabilityCandidate::new(resource(),assertion());
         assert_eq!(c.evidence_class,"reported-relationship");assert!(!c.resource.uri.is_empty());
