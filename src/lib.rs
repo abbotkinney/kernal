@@ -314,3 +314,6 @@ pub mod adapters;
 pub mod phonecian;
 /// Durable one-shot execution-grant replay protection.
 pub mod replay_store;
+
+/// Durable signed receipt journal.
+pub mod receipt_store;
