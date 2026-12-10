@@ -120,3 +120,6 @@ Still required before a production-connected mesh:
 - Configure TLS reverse proxies and bearer authentication for any non-loopback LWeb/SRR exposure.
 
 No service deployment, D1 migration, physical machine operation, or production authorization is performed by this branch.
+
+
+The Kernel AIC discovery implementation is `AdaptiveInterfaceConstructor` in `src/adapters.rs`: it performs a bounded SRR subject lookup, filters the requested predicate, resolves only LWeb object URIs, enforces an optional schema-version requirement, and returns reported-relationship candidates. Actual adapter binding/testing/activation remains a separate local workflow.
