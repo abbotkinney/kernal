@@ -217,3 +217,14 @@ mod tests {
         assert!(node.capabilities.get("not.installed").is_none());
     }
 }
+
+impl std::fmt::Display for KernelError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            KernelError::InvalidCapability(message) => write!(formatter, "invalid capability: {message}"),
+            KernelError::DuplicateCapability(id) => write!(formatter, "duplicate capability: {id}"),
+        }
+    }
+}
+
+impl std::error::Error for KernelError {}
