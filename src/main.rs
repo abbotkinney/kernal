@@ -161,3 +161,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 fn run_cache_check(cache_path: &str, peer_id: &str, capability_id: &str) -> Result<(), Box<dyn std::error::Error>> {
     check_cache(cache_path, peer_id, capability_id)
 }
+
+#[cfg(test)]
+mod bounded_frame_tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn bounded_frame_accepts_terminated_input() {
+        let mut reader = Cursor::new(b"{\"ok\":true}\n".to_vec());
+        assert_eq!(read_bounded_line(&mut reader).unwrap(), "{\"ok\":true}\n");
+    }
+
+    #[test]
+    fn bounded_frame_rejects_oversized_input() {
+        let mut reader = Cursor::new(vec![b'a'; MAX_FRAME_BYTES + 8]);
+        assert!(read_bounded_line(&mut reader).is_err());
+    }
+}
