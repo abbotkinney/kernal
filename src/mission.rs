@@ -167,21 +167,21 @@ mod tests {
         fn echo(&self, p: &Pointer) -> Result<Echo, String> {
             Ok(Echo { request_id:p.request_id.clone(), target:p.target.clone(),
                 pre_state_digest:p.pre_state_digest.clone(), fencing_epoch:p.fencing_epoch,
-                observer_id:"peer-b".into(), observed_at:11, evidence_digest:"sha256:echo".into() })
+                observer_id:"peer-b".into(), observed_at:11, evidence_digest:format!("sha256:{}", "e".repeat(64)) })
         }
     }
     struct Adapter { calls:Cell<u32>, fail:bool }
     impl MachineAdapter for Adapter {
         fn adapter_id(&self)->&str{"adapter"}
         fn adapter_version(&self)->&str{"1"}
-        fn snapshot_digest(&self,_:&ExecutionTarget)->Result<String,String>{Ok("sha256:before".into())}
+        fn snapshot_digest(&self,_:&ExecutionTarget)->Result<String,String>{Ok(format!("sha256:{}", "a".repeat(64)))}
         fn execute(&self,_:&ExecutionTarget)->Result<(),String>{self.calls.set(self.calls.get()+1);if self.fail{Err("adapter outcome uncertain".into())}else{Ok(())}}
     }
     struct Verifier { observer:&'static str }
     impl IndependentVerifier for Verifier {
         fn verify(&self,_:&Pointer)->Result<Verification,String>{
             Ok(Verification{observer_id:self.observer.into(),observed_at:12,
-                post_state_digest:"sha256:after".into(),evidence_digest:"sha256:proof".into(),passed:true})
+                post_state_digest:format!("sha256:{}", "b".repeat(64)),evidence_digest:format!("sha256:{}", "c".repeat(64)),passed:true})
         }
     }
     struct Clock;
@@ -200,7 +200,7 @@ mod tests {
             target:ExecutionTarget{machine_id:"executor-a".into(),resource:"coil-1".into(),
                 operation:"sensor.read".into(),parameters_digest:format!("sha256:{}", "a".repeat(64)),
                 adapter_id:"adapter".into(),adapter_version:"1".into()},
-            pre_state_digest:"sha256:before".into(),fencing_epoch:3,issued_at:10,expires_at:30}
+            pre_state_digest:format!("sha256:{}", "a".repeat(64)),fencing_epoch:3,issued_at:10,expires_at:30}
     }
     fn signed_grant(p:&Pointer)->SignedExecutionGrant{
         SignedExecutionGrant{key_id:"test-key".into(),payload:ExecutionGrantPayload{
