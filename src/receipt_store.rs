@@ -188,9 +188,9 @@ mod tests{
             target:ExecutionTarget{machine_id:"node-a".into(),resource:"sensor-1".into(),
                 operation:"sensor.read".into(),parameters_digest:format!("sha256:{}", "a".repeat(64)),
                 adapter_id:"adapter".into(),adapter_version:"1".into()},
-            fencing_epoch:2,pre_state_digest:"sha256:before".into(),post_state_digest:"sha256:after".into(),
+            fencing_epoch:2,pre_state_digest:format!("sha256:{}", "a".repeat(64)),post_state_digest:format!("sha256:{}", "b".repeat(64)),
             adapter_id:"adapter".into(),adapter_version:"1".into(),verification_observer:"node-b".into(),
-            verification_evidence:"sha256:proof".into(),passed:true,record_digest:String::new()};
+            verification_evidence:format!("sha256:{}", "c".repeat(64)),passed:true,record_digest:String::new()};
         r.record_digest=recompute_receipt_digest(&r);r
     }
     fn cleanup(p:&Path){let _=fs::remove_file(p);let mut l=p.as_os_str().to_os_string();l.push(".lock");let _=fs::remove_file(PathBuf::from(l));}
