@@ -1,0 +1,203 @@
+//! Phonecian Supervisor signed execution-grant verification.
+//!
+//! The signature authenticates the exact canonical JSON payload. A separate
+//! status provider must query the Supervisor's live revocation/lease endpoint;
+//! signature validity alone does not prove that a grant remains active.
+use crate::execution_gate::{ExecutionGrant, ExecutionTarget, Risk};
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExecutionGrantPayload {
+    pub grant_id: String,
+    pub issuer: String,
+    pub subject_node: String,
+    pub target: ExecutionTarget,
+    pub risk_ceiling: Risk,
+    pub expires_at: u64,
+    pub fencing_epoch: u64,
+    pub lease_id: String,
+    pub worker_id: String,
+}
+
+impl ExecutionGrantPayload {
+    pub fn validate(&self, now: u64) -> Result<(), GrantVerificationError> {
+        if self.issuer != "phonecian-supervisor"
+            || !valid_id(&self.grant_id)
+            || !valid_id(&self.worker_id)
+            || !valid_id(&self.lease_id)
+            || !valid_id(&self.subject_node)
+            || self.expires_at <= now
+            || self.fencing_epoch == 0
+            || self.risk_ceiling != Risk::Low
+            || self.target.machine_id != self.subject_node
+        {
+            return Err(GrantVerificationError::InvalidPayload);
+        }
+        self.target.validate().map_err(|_| GrantVerificationError::InvalidPayload)?;
+        Ok(())
+    }
+
+    pub fn to_execution_grant(&self) -> ExecutionGrant {
+        ExecutionGrant {
+            grant_id: self.grant_id.clone(),
+            issuer: self.issuer.clone(),
+            subject_node: self.subject_node.clone(),
+            target: self.target.clone(),
+            risk_ceiling: self.risk_ceiling,
+            expires_at: self.expires_at,
+            fencing_epoch: self.fencing_epoch,
+        }
+    }
+
+    /// serde struct field order is the canonical signing order shared with the
+    /// Supervisor worker's insertion-ordered JSON.stringify(payload).
+    pub fn canonical_bytes(&self) -> Result<Vec<u8>, GrantVerificationError> {
+        serde_json::to_vec(self).map_err(|_| GrantVerificationError::InvalidPayload)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SignedExecutionGrant {
+    pub key_id: String,
+    pub payload: ExecutionGrantPayload,
+    /// Base64url without padding, as returned by the Phonecian Worker.
+    pub signature: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GrantVerificationError {
+    InvalidPayload,
+    UnknownKey,
+    InvalidSignatureEncoding,
+    InvalidSignature,
+    RevokedOrInactive,
+    StatusUnavailable,
+}
+
+pub trait RevocationStatus: Send + Sync {
+    /// Must query the authoritative Supervisor status endpoint. Return false
+    /// for revoked, expired, released, disabled, or superseded grants.
+    fn is_active(
+        &self,
+        grant_id: &str,
+        worker_id: &str,
+        lease_id: &str,
+        now: u64,
+    ) -> Result<bool, String>;
+}
+
+pub trait GrantAuthority: Send + Sync {
+    fn verify(&self, grant: &SignedExecutionGrant, now: u64) -> Result<(), GrantVerificationError>;
+}
+
+pub struct PhonecianGrantAuthority<R: RevocationStatus> {
+    keys: BTreeMap<String, VerifyingKey>,
+    status: R,
+}
+
+impl<R: RevocationStatus> PhonecianGrantAuthority<R> {
+    pub fn new(keys: BTreeMap<String, VerifyingKey>, status: R) -> Self {
+        Self { keys, status }
+    }
+}
+
+impl<R: RevocationStatus> GrantAuthority for PhonecianGrantAuthority<R> {
+    fn verify(&self, grant: &SignedExecutionGrant, now: u64) -> Result<(), GrantVerificationError> {
+        grant.payload.validate(now)?;
+        if !valid_id(&grant.key_id) {
+            return Err(GrantVerificationError::UnknownKey);
+        }
+        let key = self.keys.get(&grant.key_id).ok_or(GrantVerificationError::UnknownKey)?;
+        let signature_bytes = URL_SAFE_NO_PAD.decode(&grant.signature)
+            .map_err(|_| GrantVerificationError::InvalidSignatureEncoding)?;
+        let signature_array: [u8; 64] = signature_bytes.try_into()
+            .map_err(|_| GrantVerificationError::InvalidSignatureEncoding)?;
+        let signature = Signature::from_bytes(&signature_array);
+        let canonical = grant.payload.canonical_bytes()?;
+        key.verify(&canonical, &signature)
+            .map_err(|_| GrantVerificationError::InvalidSignature)?;
+        match self.status.is_active(
+            &grant.payload.grant_id,
+            &grant.payload.worker_id,
+            &grant.payload.lease_id,
+            now,
+        ) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(GrantVerificationError::RevokedOrInactive),
+            Err(_) => Err(GrantVerificationError::StatusUnavailable),
+        }
+    }
+}
+
+fn valid_id(value: &str) -> bool {
+    !value.is_empty() && value.len() <= 64
+        && value.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ed25519_dalek::{Signer, SigningKey};
+    struct Status(bool);
+    impl RevocationStatus for Status {
+        fn is_active(&self, _: &str, _: &str, _: &str, _: u64) -> Result<bool, String> { Ok(self.0) }
+    }
+    fn payload() -> ExecutionGrantPayload {
+        ExecutionGrantPayload {
+            grant_id: "grant-1".into(), issuer: "phonecian-supervisor".into(),
+            subject_node: "node-a".into(),
+            target: ExecutionTarget { machine_id:"node-a".into(), resource:"resource-a".into(),
+                operation:"sensor.read".into(), parameters_digest:format!("sha256:{}", "a".repeat(64)),
+                adapter_id:"adapter".into(), adapter_version:"1".into() },
+            risk_ceiling:Risk::Low, expires_at:100, fencing_epoch:7,
+            lease_id:"lease-1".into(), worker_id:"worker-1".into(),
+        }
+    }
+    fn envelope(key: &SigningKey) -> SignedExecutionGrant {
+        let payload=payload();
+        let signature=key.sign(&payload.canonical_bytes().unwrap());
+        SignedExecutionGrant { key_id:"key-1".into(), payload,
+            signature:URL_SAFE_NO_PAD.encode(signature.to_bytes()) }
+    }
+    fn authority(key: &SigningKey, active: bool) -> PhonecianGrantAuthority<Status> {
+        PhonecianGrantAuthority::new(
+            BTreeMap::from([("key-1".into(), key.verifying_key())]), Status(active))
+    }
+    #[test] fn valid_signature_and_live_status_are_both_required() {
+        let key=SigningKey::from_bytes(&[7;32]);
+        assert!(authority(&key,true).verify(&envelope(&key),10).is_ok());
+        assert_eq!(authority(&key,false).verify(&envelope(&key),10),Err(GrantVerificationError::RevokedOrInactive));
+    }
+    #[test] fn tampered_payload_is_rejected() {
+        let key=SigningKey::from_bytes(&[7;32]);let mut grant=envelope(&key);
+        grant.payload.target.operation="motor.start".into();
+        assert_eq!(authority(&key,true).verify(&grant,10),Err(GrantVerificationError::InvalidSignature));
+    }
+    #[test] fn expired_or_non_low_risk_grants_are_rejected() {
+        let key=SigningKey::from_bytes(&[7;32]);let mut grant=envelope(&key);
+        assert_eq!(authority(&key,true).verify(&grant,100),Err(GrantVerificationError::InvalidPayload));
+        grant=envelope(&key);grant.payload.risk_ceiling=Risk::High;
+        assert_eq!(authority(&key,true).verify(&grant,10),Err(GrantVerificationError::InvalidPayload));
+    }
+    #[test] fn unknown_key_and_bad_signature_encoding_fail_closed() {
+        let key=SigningKey::from_bytes(&[7;32]);let mut grant=envelope(&key);
+        grant.key_id="unknown".into();
+        assert_eq!(authority(&key,true).verify(&grant,10),Err(GrantVerificationError::UnknownKey));
+        grant=envelope(&key);grant.signature="%%%".into();
+        assert_eq!(authority(&key,true).verify(&grant,10),Err(GrantVerificationError::InvalidSignatureEncoding));
+    }
+    #[test] fn unavailable_status_service_is_not_treated_as_active() {
+        struct Offline;
+        impl RevocationStatus for Offline {
+            fn is_active(&self,_:&str,_:&str,_:&str,_:u64)->Result<bool,String>{Err("offline".into())}
+        }
+        let key=SigningKey::from_bytes(&[7;32]);
+        let auth=PhonecianGrantAuthority::new(BTreeMap::from([("key-1".into(),key.verifying_key())]),Offline);
+        assert_eq!(auth.verify(&envelope(&key),10),Err(GrantVerificationError::StatusUnavailable));
+    }
+}
