@@ -361,7 +361,7 @@ impl<'a> AdaptiveInterfaceConstructor<'a> {
     pub fn new(lweb:&'a dyn LWebResolver,srr:&'a dyn SrrRelationshipRegistry)->Self{Self{lweb,srr}}
     pub fn discover(&self,request:&CapabilityRequest,now:u64)->Result<Vec<CapabilityCandidate>,AdapterError>{
         if !(1..=100).contains(&request.limit){return Err(AdapterError::QueryLimitExceeded)}
-        if !matches!(request.subject,SrrTerm::Iri(_))||!matches!(request.predicate,SrrTerm::Iri(_))
+        if !matches!(&request.subject,SrrTerm::Iri(_))||!matches!(&request.predicate,SrrTerm::Iri(_))
             ||request.required_schema_version.as_ref().is_some_and(|v|v.is_empty()||v.len()>128){
             return Err(AdapterError::InvalidReference)
         }
