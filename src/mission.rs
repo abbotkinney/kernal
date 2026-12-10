@@ -250,7 +250,7 @@ mod tests {
         struct WrongAdapter;
         impl MachineAdapter for WrongAdapter {
             fn adapter_id(&self)->&str{"wrong"} fn adapter_version(&self)->&str{"1"}
-            fn snapshot_digest(&self,_:&ExecutionTarget)->Result<String,String>{Ok("sha256:before".into())}
+            fn snapshot_digest(&self,_:&ExecutionTarget)->Result<String,String>{Ok(format!("sha256:{}", "a".repeat(64)))}
             fn execute(&self,_:&ExecutionTarget)->Result<(),String>{panic!("must not execute")}
         }
         let p=pointer();let g=signed_grant(&p);let mut h=host();let mut sink=Sink::default();let replay=MemoryReplayStore::default();
