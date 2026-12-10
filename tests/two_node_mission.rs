@@ -3,6 +3,7 @@ use ed25519_dalek::{Signer, SigningKey};
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicBool,Ordering};
 use venice_kernel::execution_gate::{ExecutionTarget, Risk};
 use venice_kernel::mep::{Echo, Pointer, Verification};
 use venice_kernel::mission::{EchoProvider, IndependentVerifier, MachineAdapter, MissionError, MissionHost, MonotonicClock};
@@ -10,9 +11,12 @@ use venice_kernel::phonecian::{ExecutionGrantPayload, PhonecianGrantAuthority, R
 use venice_kernel::receipt_store::FileReceiptSink;
 use venice_kernel::replay_store::FileGrantReplayStore;
 
-struct Active;
+struct Active(AtomicBool);
 impl RevocationStatus for Active {
-    fn is_active(&self,_:&str,_:&str,_:&str,_:u64)->Result<bool,String>{Ok(true)}
+    fn is_active(&self,_:&str,_:&str,_:&str,_:u64)->Result<bool,String>{Ok(!self.0.load(Ordering::SeqCst))}
+    fn consume_once(&self,_:&str,_:&str,_:&str,_:u64)->Result<bool,String>{
+        Ok(self.0.compare_exchange(false,true,Ordering::SeqCst,Ordering::SeqCst).is_ok())
+    }
 }
 struct EchoFromExecutor;
 impl EchoProvider for EchoFromExecutor {
@@ -67,7 +71,7 @@ fn two_node_simulation_executes_once_and_persists_receipt_and_replay_state(){
     let signing=SigningKey::from_bytes(&[21;32]);
     let grant=signed_grant(&signing);
     let authority=PhonecianGrantAuthority::new(
-        BTreeMap::from([("phonecian-test-key".into(),signing.verifying_key())]),Active);
+        BTreeMap::from([("phonecian-test-key".into(),signing.verifying_key())]),Active(AtomicBool::new(false)));
     let pointer=Pointer{
         request_id:"request-from-node-a".into(),requester_node:"node-a".into(),
         target:grant.payload.target.clone(),
@@ -97,7 +101,7 @@ fn two_node_simulation_executes_once_and_persists_receipt_and_replay_state(){
     restarted_host.advance_epoch(7).unwrap();
     let result=restarted_host.run(&pointer,&grant,Risk::Low,&authority,&replay,
         &EchoFromExecutor,&machine,&IndependentNodeC,&Clock,&mut receipts);
-    assert_eq!(result,Err(MissionError::Replay("grant-two-node-1".into())));
+    assert_eq!(result,Err(MissionError::GrantVerification(venice_kernel::phonecian::GrantVerificationError::RevokedOrInactive)));
     assert_eq!(machine.calls.get(),1);
     assert_eq!(receipts.len(),1);
     drop(receipts);
