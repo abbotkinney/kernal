@@ -232,6 +232,26 @@ mod tests {
         PhonecianGrantAuthority::new(
             BTreeMap::from([("key-1".into(), key.verifying_key())]), Status(active))
     }
+    #[test] fn node_webcrypto_json_fixture_matches_rust_canonical_signature() {
+        #[derive(Deserialize)]
+        struct Fixture {
+            key_id: String,
+            public_key: String,
+            payload: ExecutionGrantPayload,
+            signature: String,
+            canonical_json: String,
+        }
+        let fixture: Fixture = serde_json::from_str(include_str!("../tests/fixtures/phonecian_execution_grant_v1.json")).unwrap();
+        assert_eq!(String::from_utf8(fixture.payload.canonical_bytes().unwrap()).unwrap(), fixture.canonical_json);
+        let public: [u8;32] = URL_SAFE_NO_PAD.decode(fixture.public_key).unwrap().try_into().unwrap();
+        let key = VerifyingKey::from_bytes(&public).unwrap();
+        let authority = PhonecianGrantAuthority::new(
+            BTreeMap::from([(fixture.key_id.clone(), key)]), Status(true));
+        let signed = SignedExecutionGrant {
+            key_id: fixture.key_id, payload: fixture.payload, signature: fixture.signature,
+        };
+        assert!(authority.verify(&signed, 1).is_ok());
+    }
     #[test] fn valid_signature_and_live_status_are_both_required() {
         let key=SigningKey::from_bytes(&[7;32]);
         assert!(authority(&key,true).verify(&envelope(&key),10).is_ok());
