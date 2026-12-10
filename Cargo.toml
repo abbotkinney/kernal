@@ -1,0 +1,14 @@
+[package]
+name = "venice-kernel"
+version = "0.1.0"
+edition = "2021"
+description = "A small, testable seed runtime for discoverable machine capabilities"
+license = "MIT"
+
+[lib]
+name = "venice_kernel"
+path = "src/lib.rs"
+
+[[bin]]
+name = "venice-kernel"
+path = "src/main.rs"
