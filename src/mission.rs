@@ -86,19 +86,21 @@ impl MissionHost {
         authority.verify(grant).map_err(MissionError::AuthorityRejected)?;
 
         let now = clock.now();
+        // Authorize before asking any target-side component to inspect the resource.
+        // Preflight failure burns the one-shot grant; the caller must request a new one.
+        self.gate.authorize(&pointer.target, risk, now, Some(grant))
+            .map_err(MissionError::Gate)?;
+
         let echo = echo_provider.echo(pointer).map_err(MissionError::EchoUnavailable)?;
         pointer.validate_echo(&echo, now).map_err(MissionError::Mep)?;
-
         let observed_before = adapter.snapshot_digest(&pointer.target)
             .map_err(MissionError::EchoUnavailable)?;
         if observed_before != pointer.pre_state_digest || echo.pre_state_digest != observed_before {
             return Err(MissionError::PreStateMismatch);
         }
 
-        // The grant is consumed before calling the adapter. Any adapter failure
-        // stops this mission; there is intentionally no automatic fallback.
-        self.gate.authorize(&pointer.target, risk, now, Some(grant))
-            .map_err(MissionError::Gate)?;
+        // Any adapter failure stops this mission; there is intentionally no
+        // automatic fallback because the physical outcome may be uncertain.
         adapter.execute(&pointer.target)
             .map_err(MissionError::AdapterFailedUncertain)?;
 
@@ -196,6 +198,23 @@ mod tests {
         assert_eq!(adapter.calls.get(),1);assert!(sink.records.is_empty());
     }
     #[test]
+    fn receipt_sink_failure_is_reported_after_single_execution(){
+        struct BrokenSink;
+        impl ReceiptSink for BrokenSink {
+            fn append(&mut self,_:&Receipt)->Result<(),String>{Err("disk unavailable".into())}
+        }
+        let p=pointer();let g=grant(&p);let adapter=Adapter{calls:Cell::new(0),fail:false};
+        let mut host=MissionHost::new("executor-a");host.advance_epoch(3).unwrap();
+        assert!(matches!(host.run(&p,&g,Risk::Low,&Authority(true),&Echoer,&adapter,&Verifier{observer:"verifier-c"},&Clock,&mut BrokenSink),Err(MissionError::ReceiptCommitFailedAfterExecution(_))));
+        assert_eq!(adapter.calls.get(),1);
+    }
+    #[test]
+    fn verifier_must_be_a_different_node_from_executor(){
+        let p=pointer();let g=grant(&p);let adapter=Adapter{calls:Cell::new(0),fail:false};
+        let mut host=MissionHost::new("executor-a");host.advance_epoch(3).unwrap();let mut sink=Sink::default();
+        assert_eq!(host.run(&p,&g,Risk::Low,&Authority(true),&Echoer,&adapter,&Verifier{observer:"executor-a"},&Clock,&mut sink),Err(MissionError::VerifierNotIndependent));
+        assert!(sink.records.is_empty());
+    }    #[test]
     fn verifier_must_be_a_different_node_from_executor(){
         let p=pointer();let g=grant(&p);let adapter=Adapter{calls:Cell::new(0),fail:false};
         let mut host=MissionHost::new("executor-a");host.advance_epoch(3).unwrap();let mut sink=Sink::default();
