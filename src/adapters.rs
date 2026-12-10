@@ -309,6 +309,33 @@ impl Rp13eActionAdapter for LocalRp13eAdapter {
     }
 }
 
+/// Output of Phonecian's SignedAdvertisement + DurableAuthenticatedDiscovery path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VerifiedPeerAdvertisement {
+    pub node_key: [u8;16],
+    pub sequence: u64,
+    pub lease_ticks: u32,
+    pub service_hints: Vec<(u16,u8)>,
+    pub learned_from: [u8;16],
+    pub received_at_tick: u64,
+    pub evidence_class: &'static str,
+}
+impl VerifiedPeerAdvertisement {
+    pub fn validate(&self)->Result<(),AdapterError>{
+        if self.node_key==[0;16]||self.sequence==0||self.lease_ticks==0
+            ||self.service_hints.len()>32
+            ||self.service_hints.windows(2).any(|w|w[0].0>=w[1].0){
+            return Err(AdapterError::InvalidReference)
+        }
+        Ok(())
+    }
+}
+/// Kernel consumes only advertisements already authenticated and replay-checked
+/// by Phonecian DurableAuthenticatedDiscovery. This is not a direct-link API.
+pub trait PhonecianPeerDiscovery:Send+Sync{
+    fn verified_remote_advertisements(&self,now_tick:u64)->Result<Vec<VerifiedPeerAdvertisement>,AdapterError>;
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CapabilityCandidate {
     pub resource: LWebResourceDescriptor,
@@ -411,6 +438,14 @@ mod tests {
                 _=>panic!("intent/profile mismatch for {}",case["id"]),
             }
         }
+    }
+    #[test]fn verified_gossip_is_not_promoted_to_direct_link_evidence(){
+        let peer=VerifiedPeerAdvertisement{node_key:[2;16],sequence:8,lease_ticks:20,
+            service_hints:vec![(1,2),(7,1)],learned_from:[3;16],received_at_tick:10,
+            evidence_class:"ed25519-authenticated-advertisement"};
+        assert!(peer.validate().is_ok());
+        assert_eq!(peer.evidence_class,"ed25519-authenticated-advertisement");
+        // No direct-neighbor or reachability field exists in this data type.
     }
     #[test]fn candidate_is_only_reported_evidence_not_permission(){
         let c=CapabilityCandidate::new(resource(),assertion());
