@@ -190,7 +190,7 @@ struct StatusResponse {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ConsumeResponse { grant_id:String, worker_id:String, consumed:bool }
+struct ConsumeResponse { grant_id:String, worker_id:String, consumed:bool, #[serde(rename="consumed_at")] _consumed_at:String }
 \nimpl SupervisorHttpStatusClient {
     pub fn new(base_url: &str, worker_token: impl Into<String>) -> Result<Self, String> {
         let base = base_url.trim_end_matches('/');
