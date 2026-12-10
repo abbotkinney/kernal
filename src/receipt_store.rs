@@ -76,7 +76,9 @@ impl FileReceiptSink {
             Ok(f)=>f,Err(e) if e.kind()==std::io::ErrorKind::AlreadyExists=>return Err(ReceiptStoreError::Locked),
             Err(e)=>return Err(ReceiptStoreError::Io(e)),
         };
-        writeln!(lock_file,"pid={}",std::process::id())?;lock_file.sync_all()?;
+        if let Err(error)=writeln!(lock_file,"pid={}",std::process::id()).and_then(|_|lock_file.sync_all()) {
+            drop(lock_file);let _=fs::remove_file(&lock_path);return Err(ReceiptStoreError::Io(error));
+        }
         let loaded=Self::load(&path,&signer_id,&signing_key);
         let records=match loaded{
             Ok(v)=>v,Err(e)=>{drop(lock_file);let _=fs::remove_file(&lock_path);return Err(e);}
@@ -127,6 +129,8 @@ impl ReceiptSink for FileReceiptSink {
         if bytes.len()>MAX_RECORD_BYTES{return Err(ReceiptStoreError::InvalidReceipt.to_string())}
         bytes.push(b'\n');
         let mut file=self.file.lock().map_err(|_|ReceiptStoreError::Corrupt.to_string())?;
+        let current=file.metadata().map_err(|e|e.to_string())?.len();
+        if current.saturating_add(bytes.len() as u64)>MAX_JOURNAL_BYTES{return Err(ReceiptStoreError::CapacityFull.to_string())}
         file.write_all(&bytes).map_err(|e|e.to_string())?;
         file.sync_all().map_err(|e|e.to_string())?;
         records.insert(receipt.request_id.clone(),receipt.record_digest.clone());
@@ -145,12 +149,15 @@ pub fn recompute_receipt_digest(r:&Receipt)->String{
         &r.fencing_epoch.to_string()])
 }
 
+fn valid_sha256(value:&str)->bool{
+    value.strip_prefix("sha256:").is_some_and(|h|h.len()==64&&h.bytes().all(|b|b.is_ascii_hexdigit()&&!b.is_ascii_uppercase()))
+}
 fn valid_receipt(r:&Receipt)->bool{
     r.passed&&!r.request_id.is_empty()&&!r.grant_id.is_empty()
         &&r.record_digest==recompute_receipt_digest(r)
-        &&r.pre_state_digest.starts_with("sha256:")
-        &&r.post_state_digest.starts_with("sha256:")
-        &&r.verification_evidence.starts_with("sha256:")
+        &&valid_sha256(&r.pre_state_digest)
+        &&valid_sha256(&r.post_state_digest)
+        &&valid_sha256(&r.verification_evidence)
         &&!r.verification_observer.is_empty()
 }
 fn signature_bytes(signer_id:&str,digest:&str)->Vec<u8>{
