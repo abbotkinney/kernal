@@ -9,6 +9,7 @@ pub enum MissionError {
     Gate(GateError),
     Mep(MepError),
     GrantVerification(GrantVerificationError),
+    GrantConsumption(GrantVerificationError),
     Replay(String),
     ReplayStoreUnavailable(String),
     EchoUnavailable(String),
@@ -105,6 +106,9 @@ impl MissionHost {
             return Err(MissionError::ClockMovedBackwards);
         }
         authority.verify(signed_grant, execution_at).map_err(MissionError::GrantVerification)?;
+        // Supervisor D1 atomically consumes the signed grant before the local journal.
+        // A lost response burns the grant safely; the caller must request a fresh one.
+        authority.consume_once(signed_grant, execution_at).map_err(MissionError::GrantConsumption)?;
         match replay_store.consume_once(&grant.grant_id) {
             Ok(()) => {}
             Err(ReplayStoreError::Replay) => return Err(MissionError::Replay(grant.grant_id.clone())),
@@ -151,6 +155,9 @@ mod tests {
     impl GrantAuthority for Authority {
         fn verify(&self, _: &SignedExecutionGrant, _: u64) -> Result<(), GrantVerificationError> {
             if self.0 { Ok(()) } else { Err(GrantVerificationError::RevokedOrInactive) }
+        }
+        fn consume_once(&self,_:&SignedExecutionGrant,_:u64)->Result<(),GrantVerificationError>{
+            if self.0 {Ok(())}else{Err(GrantVerificationError::RevokedOrInactive)}
         }
     }
     #[derive(Default)]
