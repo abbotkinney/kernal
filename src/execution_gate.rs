@@ -22,7 +22,7 @@ impl ExecutionTarget {
     pub fn validate(&self) -> Result<(), GateError> {
         if [&self.machine_id, &self.resource, &self.operation,
             &self.parameters_digest, &self.adapter_id, &self.adapter_version]
-            .iter().any(|v| v.trim().is_empty()) {
+            .iter().any(|v| v.trim().is_empty()) || !self.parameters_digest.starts_with("sha256:") {
             return Err(GateError::InvalidTarget);
         }
         Ok(())
