@@ -111,10 +111,13 @@ pub trait RevocationStatus: Send + Sync {
         lease_id: &str,
         now: u64,
     ) -> Result<bool, String>;
+    /// Atomically consume the grant at the authoritative Supervisor before execution.
+    fn consume_once(&self, grant_id:&str, worker_id:&str, lease_id:&str, now:u64)->Result<bool,String>;
 }
 
 pub trait GrantAuthority: Send + Sync {
     fn verify(&self, grant: &SignedExecutionGrant, now: u64) -> Result<(), GrantVerificationError>;
+    fn consume_once(&self, grant:&SignedExecutionGrant, now:u64)->Result<(),GrantVerificationError>;
 }
 
 pub struct PhonecianGrantAuthority<R: RevocationStatus> {
@@ -154,6 +157,12 @@ impl<R: RevocationStatus> GrantAuthority for PhonecianGrantAuthority<R> {
             Err(_) => Err(GrantVerificationError::StatusUnavailable),
         }
     }
+    fn consume_once(&self,grant:&SignedExecutionGrant,now:u64)->Result<(),GrantVerificationError>{
+        match self.status.consume_once(&grant.payload.grant_id,&grant.payload.worker_id,&grant.payload.lease_id,now){
+            Ok(true)=>Ok(()),Ok(false)=>Err(GrantVerificationError::RevokedOrInactive),
+            Err(_)=>Err(GrantVerificationError::StatusUnavailable),
+        }
+    }
 }
 
 
@@ -179,7 +188,10 @@ struct StatusResponse {
     _reason: String,
 }
 
-impl SupervisorHttpStatusClient {
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConsumeResponse { grant_id:String, worker_id:String, consumed:bool }
+\nimpl SupervisorHttpStatusClient {
     pub fn new(base_url: &str, worker_token: impl Into<String>) -> Result<Self, String> {
         let base = base_url.trim_end_matches('/');
         let authority = base.strip_prefix("https://").ok_or_else(|| "Supervisor URL must use HTTPS".to_owned())?;
@@ -222,8 +234,26 @@ impl RevocationStatus for SupervisorHttpStatusClient {
             && status.lease_id == lease_id && status.active
             && status.expires_at > now && status.current_epoch == Some(status.fencing_epoch))
     }
-}
 
+    fn consume_once(&self,grant_id:&str,worker_id:&str,lease_id:&str,_now:u64)->Result<bool,String>{
+        if !valid_id(grant_id)||!valid_id(worker_id)||!valid_id(lease_id){return Ok(false)}
+        let url=format!("{}/v1/supervisor/execution-grants/{}/consume",self.base_url,grant_id);
+        let response=match self.agent.post(&url)
+            .set("Authorization",&format!("Bearer {}",self.worker_token))
+            .set("Accept","application/json").set("Content-Type","application/json")
+            .send_string("{}"){
+                Ok(response)=>response,
+                Err(ureq::Error::Status(404,_))|Err(ureq::Error::Status(409,_))=>return Ok(false),
+                Err(error)=>return Err(format!("Supervisor grant-consume request failed: {error}")),
+            };
+        let mut reader=response.into_reader();let mut bytes=Vec::new();
+        reader.take(8193).read_to_end(&mut bytes).map_err(|error|format!("Supervisor consume response read failed: {error}"))?;
+        if bytes.len()>8192{return Err("Supervisor consume response exceeds size limit".into())}
+        let consumed:ConsumeResponse=serde_json::from_slice(&bytes)
+            .map_err(|error|format!("Supervisor consume response invalid: {error}"))?;
+        Ok(consumed.consumed&&consumed.grant_id==grant_id&&consumed.worker_id==worker_id)
+    }
+}
 fn valid_id(value: &str) -> bool {
     !value.is_empty() && value.len() <= 64
         && value.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
@@ -236,6 +266,7 @@ mod tests {
     struct Status(bool);
     impl RevocationStatus for Status {
         fn is_active(&self, _: &str, _: &str, _: &str, _: u64) -> Result<bool, String> { Ok(self.0) }
+        fn consume_once(&self,_:&str,_:&str,_:&str,_:u64)->Result<bool,String>{Ok(self.0)}
     }
     fn payload() -> ExecutionGrantPayload {
         ExecutionGrantPayload {
@@ -319,6 +350,7 @@ mod tests {
         struct Offline;
         impl RevocationStatus for Offline {
             fn is_active(&self,_:&str,_:&str,_:&str,_:u64)->Result<bool,String>{Err("offline".into())}
+            fn consume_once(&self,_:&str,_:&str,_:&str,_:u64)->Result<bool,String>{Err("offline".into())}
         }
         let key=SigningKey::from_bytes(&[7;32]);
         let auth=PhonecianGrantAuthority::new(BTreeMap::from([("key-1".into(),key.verifying_key())]),Offline);
