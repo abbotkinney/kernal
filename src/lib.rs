@@ -302,3 +302,5 @@ pub mod execution_gate;
 pub mod digest;
 /// Pointer/Echo/Receipt protocol validation primitives.
 pub mod mep;
+/// Explicit mission execution and verification orchestration.
+pub mod mission;
