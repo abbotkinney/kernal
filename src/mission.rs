@@ -62,6 +62,7 @@ impl MissionHost {
         self.gate.advance_epoch(epoch)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn run(
         &mut self,
         pointer: &Pointer,
