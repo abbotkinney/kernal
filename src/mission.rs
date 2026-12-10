@@ -105,8 +105,8 @@ impl MissionHost {
         if execution_at < first_check {
             return Err(MissionError::ClockMovedBackwards);
         }
-        authority.verify(signed_grant, execution_at).map_err(MissionError::GrantVerification)?;
-        // Supervisor D1 atomically consumes the signed grant before the local journal.
+        // consume_once re-verifies the signature/status and atomically consumes at Supervisor.
+        // The local journal is an additional fail-closed replay barrier.
         // A lost response burns the grant safely; the caller must request a fresh one.
         authority.consume_once(signed_grant, execution_at).map_err(MissionError::GrantConsumption)?;
         match replay_store.consume_once(&grant.grant_id) {
