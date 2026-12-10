@@ -214,11 +214,5 @@ mod tests {
         let mut host=MissionHost::new("executor-a");host.advance_epoch(3).unwrap();let mut sink=Sink::default();
         assert_eq!(host.run(&p,&g,Risk::Low,&Authority(true),&Echoer,&adapter,&Verifier{observer:"executor-a"},&Clock,&mut sink),Err(MissionError::VerifierNotIndependent));
         assert!(sink.records.is_empty());
-    }    #[test]
-    fn verifier_must_be_a_different_node_from_executor(){
-        let p=pointer();let g=grant(&p);let adapter=Adapter{calls:Cell::new(0),fail:false};
-        let mut host=MissionHost::new("executor-a");host.advance_epoch(3).unwrap();let mut sink=Sink::default();
-        assert_eq!(host.run(&p,&g,Risk::Low,&Authority(true),&Echoer,&adapter,&Verifier{observer:"executor-a"},&Clock,&mut sink),Err(MissionError::VerifierNotIndependent));
-        assert!(sink.records.is_empty());
     }
 }
