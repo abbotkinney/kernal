@@ -2,38 +2,45 @@
 
 A small, testable seed runtime for discoverable machine capabilities.
 
-## Current slice: seed runtime v0.1
+## Implemented: seed runtime + first two-process mission
 
-Implemented:
-- Per-process runtime instance labels (diagnostic identifiers, **not** cryptographic identities).
-- A validated, deterministic capability registry.
+- Per-process runtime instance labels (diagnostic identifiers, not cryptographic identities).
+- Validated capability registry with duplicate rejection.
 - Capability-description beacons.
-- Peer-side caching of discovered capability descriptions.
-- Unit tests for identity uniqueness, registry validation, duplicate rejection, and peer discovery.
+- A bounded TCP request/response demonstration on the loopback interface.
+- A provider advertises `math.multiply`; a separate client process discovers it and requests `7 × 8`.
+- The client persists the provider's capability description as JSON data and a third process verifies the cache after the provider exits.
+- Unit and integration tests.
 
-Not implemented yet:
-- Network transport or proof of peer reachability.
-- Cryptographic identity, signatures, authorization, or trust.
-- Persistent cache across restarts.
-- Capability execution, downloaded code, or self-modification.
-- LWeb, RP13/RP13E, Venice Oracle, or Phonecian adapters.
-
-The kernel treats discovered capability descriptions as data. Discovering a capability does not grant permission to invoke it and does not mean its implementation is installed.
-
-## Run
+Run the demo in two terminals:
 
 ```sh
-cargo run
-cargo test
+cargo run -- serve 127.0.0.1:7878
+cargo run -- discover 127.0.0.1:7878 ./peer-cache.json
 ```
 
-## Direction
+Run tests:
 
-Keep the seed small. Add capabilities through explicit, versioned interfaces and prove each new behavior with tests. Reuse the existing project boundaries:
-- **LWeb** for resource naming, resolution, integrity, and content acquisition.
-- **RP13** for compact reference/message framing.
-- **RP13E** for applicable extended admission/security profiles, only after conformance is verified.
-- **Venice Oracle** for typed assertions, relationships, reverse lookup, and provenance.
-- **Phonecian Supervisor** for registration, grants, leases, capacity, audit, and revocation.
+```sh
+cargo fmt --all
+cargo test --all-targets
+```
 
-These systems are adapters and authorities with distinct responsibilities; they are not copied into the kernel.
+## Boundaries
+
+This is a local proof of transport and capability discovery, not a production mesh:
+- TCP demo is intended for loopback/local development; it has no authentication, encryption, or authorization.
+- Instance labels are not cryptographic identities.
+- Cache persistence stores descriptions only; it does not store or execute downloaded code.
+- The demo exposes one fixed calculator operation. It does not execute arbitrary acquired capabilities.
+- No proof of remote reachability, trust, or permission is inferred from a beacon.
+
+## Integration boundaries
+
+- **LWeb**: resource naming, resolution, integrity, and content acquisition.
+- **RP13**: compact reference/message framing.
+- **RP13E**: applicable extended admission/security profiles, only after conformance is verified.
+- **Venice Oracle**: typed assertions, relationships, reverse lookup, and provenance.
+- **Phonecian Supervisor**: registration, grants, leases, capacity, audit, and revocation.
+
+These remain separate systems connected through adapters. The kernel must not duplicate their authoritative responsibilities.
