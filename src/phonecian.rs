@@ -158,6 +158,7 @@ impl<R: RevocationStatus> GrantAuthority for PhonecianGrantAuthority<R> {
         }
     }
     fn consume_once(&self,grant:&SignedExecutionGrant,now:u64)->Result<(),GrantVerificationError>{
+        self.verify(grant,now)?;
         match self.status.consume_once(&grant.payload.grant_id,&grant.payload.worker_id,&grant.payload.lease_id,now){
             Ok(true)=>Ok(()),Ok(false)=>Err(GrantVerificationError::RevokedOrInactive),
             Err(_)=>Err(GrantVerificationError::StatusUnavailable),
