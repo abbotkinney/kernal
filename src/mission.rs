@@ -1,6 +1,6 @@
 //! Explicit mission orchestration across authority, discovery, adapter,
 //! independent verification, and durable receipt boundaries.
-use crate::execution_gate::{ExecutionGate, ExecutionGrant, ExecutionTarget, GateError, Permit, Risk};
+use crate::execution_gate::{ExecutionGate, ExecutionGrant, ExecutionTarget, GateError, Risk};
 use crate::mep::{make_receipt, Echo, MepError, Pointer, Receipt, Verification};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -14,6 +14,8 @@ pub enum MissionError {
     AdapterFailedUncertain(String),
     VerificationUnavailable(String),
     VerifierNotIndependent,
+    ClockMovedBackwards,
+    InvalidVerificationTime,
     ReceiptCommitFailedAfterExecution(String),
 }
 
@@ -101,6 +103,13 @@ impl MissionHost {
 
         let verification = verifier.verify(pointer)
             .map_err(MissionError::VerificationUnavailable)?;
+        let completed_at = clock.now();
+        if completed_at < now {
+            return Err(MissionError::ClockMovedBackwards);
+        }
+        if verification.observed_at < now || verification.observed_at > completed_at {
+            return Err(MissionError::InvalidVerificationTime);
+        }
         if verification.observer_id == self.gate.node_id() {
             return Err(MissionError::VerifierNotIndependent);
         }
