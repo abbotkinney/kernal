@@ -1,38 +1,168 @@
 //! Fail-closed execution authorization primitives.
+//!
+//! This module enforces a locally authenticated grant after the host has
+//! verified its Phonecian signature and authoritative revocation state.
+//! It does not itself authenticate signatures or operate hardware.
 use std::collections::BTreeSet;
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)] pub enum Risk { Low, Medium, High }
-#[derive(Clone, Debug, PartialEq, Eq)] pub struct ExecutionTarget { pub machine_id:String, pub resource:String, pub operation:String, pub parameters_digest:String }
-#[derive(Clone, Debug, PartialEq, Eq)] pub struct ExecutionGrant { pub grant_id:String, pub subject_node:String, pub target:ExecutionTarget, pub expires_at:u64, pub fencing_epoch:u64 }
-#[derive(Clone, Debug, PartialEq, Eq)] pub enum GateError { AutomaticExecutionDisabled, RiskTooHigh, MissingGrant, GrantMismatch, GrantExpired, StaleEpoch, ReplayedGrant, RevokedGrant, ClockMovedBackwards, InvalidGrant }
-#[derive(Clone, Debug, PartialEq, Eq)] pub struct Permit { pub grant_id:Option<String>, pub target:ExecutionTarget, pub fencing_epoch:u64 }
-/// Local enforcement only. The host MUST authenticate Supervisor grants and check revocation before passing them here.
-pub struct ExecutionGate { node_id:String, automatic_enabled:bool, max_automatic_risk:Risk, current_epoch:u64, last_tick:u64, consumed:BTreeSet<String>, revoked:BTreeSet<String> }
-impl ExecutionGate {
- pub fn new(node_id:impl Into<String>)->Self { Self { node_id:node_id.into(), automatic_enabled:false, max_automatic_risk:Risk::Low, current_epoch:0, last_tick:0, consumed:BTreeSet::new(), revoked:BTreeSet::new() } }
- pub fn configure_automatic(&mut self,enabled:bool,max_risk:Risk){self.automatic_enabled=enabled;self.max_automatic_risk=max_risk;}
- pub fn set_epoch(&mut self,epoch:u64){self.current_epoch=epoch;}
- pub fn revoke(&mut self,id:impl Into<String>){self.revoked.insert(id.into());}
- pub fn authorize(&mut self,target:&ExecutionTarget,risk:Risk,now:u64,grant:Option<&ExecutionGrant>)->Result<Permit,GateError>{
-  if now<self.last_tick{return Err(GateError::ClockMovedBackwards)} self.last_tick=now;
-  if self.automatic_enabled && risk<=self.max_automatic_risk{return Ok(Permit{grant_id:None,target:target.clone(),fencing_epoch:self.current_epoch})}
-  let g=grant.ok_or(GateError::MissingGrant)?;
-  if g.grant_id.trim().is_empty()||g.subject_node!=self.node_id{return Err(GateError::InvalidGrant)}
-  if self.revoked.contains(&g.grant_id){return Err(GateError::RevokedGrant)}
-  if self.consumed.contains(&g.grant_id){return Err(GateError::ReplayedGrant)}
-  if g.target!=*target{return Err(GateError::GrantMismatch)}
-  if now>g.expires_at{return Err(GateError::GrantExpired)}
-  if g.fencing_epoch!=self.current_epoch{return Err(GateError::StaleEpoch)}
-  self.consumed.insert(g.grant_id.clone());
-  Ok(Permit{grant_id:Some(g.grant_id.clone()),target:target.clone(),fencing_epoch:self.current_epoch})
- }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Risk { Low, Medium, High }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExecutionTarget {
+    pub machine_id: String,
+    pub resource: String,
+    pub operation: String,
+    pub parameters_digest: String,
+    pub adapter_id: String,
+    pub adapter_version: String,
 }
-#[cfg(test)] mod tests { use super::*;
- fn target()->ExecutionTarget{ExecutionTarget{machine_id:"motor-01".into(),resource:"coil:10".into(),operation:"motor.start".into(),parameters_digest:"sha256:abc".into()}}
- fn grant()->ExecutionGrant{ExecutionGrant{grant_id:"grant-1".into(),subject_node:"node-a".into(),target:target(),expires_at:50,fencing_epoch:7}}
- #[test] fn default_denies_ungranted_execution(){let mut g=ExecutionGate::new("node-a");assert_eq!(g.authorize(&target(),Risk::Low,1,None),Err(GateError::MissingGrant));}
- #[test] fn grant_is_exact_and_single_use(){let mut gate=ExecutionGate::new("node-a");gate.set_epoch(7);let grant=grant();assert!(gate.authorize(&target(),Risk::High,2,Some(&grant)).is_ok());assert_eq!(gate.authorize(&target(),Risk::High,3,Some(&grant)),Err(GateError::ReplayedGrant));}
- #[test] fn target_and_revocation_are_enforced(){let mut gate=ExecutionGate::new("node-a");gate.set_epoch(7);let grant=grant();let mut other=target();other.machine_id="motor-02".into();assert_eq!(gate.authorize(&other,Risk::High,2,Some(&grant)),Err(GateError::GrantMismatch));gate.revoke("grant-1");assert_eq!(gate.authorize(&target(),Risk::High,2,Some(&grant)),Err(GateError::RevokedGrant));}
- #[test] fn expiry_subject_and_epoch_are_enforced(){let mut gate=ExecutionGate::new("node-a");gate.set_epoch(7);let mut grant=grant();assert_eq!(gate.authorize(&target(),Risk::High,51,Some(&grant)),Err(GateError::GrantExpired));grant.expires_at=80;grant.subject_node="node-b".into();assert_eq!(gate.authorize(&target(),Risk::High,52,Some(&grant)),Err(GateError::InvalidGrant));grant.subject_node="node-a".into();grant.fencing_epoch=6;assert_eq!(gate.authorize(&target(),Risk::High,53,Some(&grant)),Err(GateError::StaleEpoch));}
- #[test] fn automatic_execution_is_explicit_and_risk_limited(){let mut gate=ExecutionGate::new("node-a");gate.configure_automatic(true,Risk::Low);assert!(gate.authorize(&target(),Risk::Low,1,None).is_ok());assert_eq!(gate.authorize(&target(),Risk::Medium,2,None),Err(GateError::MissingGrant));}
- #[test] fn backwards_clock_is_rejected(){let mut gate=ExecutionGate::new("node-a");assert_eq!(gate.authorize(&target(),Risk::Low,10,None),Err(GateError::MissingGrant));assert_eq!(gate.authorize(&target(),Risk::Low,9,None),Err(GateError::ClockMovedBackwards));}
+
+impl ExecutionTarget {
+    pub fn validate(&self) -> Result<(), GateError> {
+        if [&self.machine_id, &self.resource, &self.operation,
+            &self.parameters_digest, &self.adapter_id, &self.adapter_version]
+            .iter().any(|v| v.trim().is_empty()) {
+            return Err(GateError::InvalidTarget);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExecutionGrant {
+    pub grant_id: String,
+    pub issuer: String,
+    pub subject_node: String,
+    pub target: ExecutionTarget,
+    pub risk_ceiling: Risk,
+    /// Exclusive expiry: authorization is invalid when now >= expires_at.
+    pub expires_at: u64,
+    pub fencing_epoch: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GateError {
+    MissingGrant, InvalidGrant, InvalidTarget, GrantMismatch, RiskTooHigh,
+    GrantExpired, StaleEpoch, ReplayedGrant, RevokedGrant,
+    ClockMovedBackwards, EpochMovedBackwards,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Permit {
+    pub grant_id: String,
+    pub target: ExecutionTarget,
+    pub risk: Risk,
+    pub fencing_epoch: u64,
+}
+
+/// A single-process, fail-closed grant consumer. Persist consumed IDs and the
+/// fencing epoch in the host's durable store before relying on restart safety.
+pub struct ExecutionGate {
+    node_id: String,
+    current_epoch: u64,
+    last_tick: Option<u64>,
+    consumed: BTreeSet<String>,
+    revoked: BTreeSet<String>,
+}
+
+impl ExecutionGate {
+    pub fn new(node_id: impl Into<String>) -> Self {
+        Self { node_id: node_id.into(), current_epoch: 0, last_tick: None,
+            consumed: BTreeSet::new(), revoked: BTreeSet::new() }
+    }
+
+    pub fn advance_epoch(&mut self, epoch: u64) -> Result<(), GateError> {
+        if epoch < self.current_epoch { return Err(GateError::EpochMovedBackwards); }
+        self.current_epoch = epoch;
+        Ok(())
+    }
+
+    pub fn revoke(&mut self, grant_id: impl Into<String>) {
+        self.revoked.insert(grant_id.into());
+    }
+
+    pub fn authorize(
+        &mut self, target: &ExecutionTarget, risk: Risk, now: u64,
+        grant: Option<&ExecutionGrant>,
+    ) -> Result<Permit, GateError> {
+        if self.last_tick.is_some_and(|last| now < last) {
+            return Err(GateError::ClockMovedBackwards);
+        }
+        self.last_tick = Some(now);
+        target.validate()?;
+        let grant = grant.ok_or(GateError::MissingGrant)?;
+        if self.node_id.trim().is_empty() || grant.grant_id.trim().is_empty()
+            || grant.issuer.trim().is_empty() || grant.subject_node != self.node_id {
+            return Err(GateError::InvalidGrant);
+        }
+        if self.revoked.contains(&grant.grant_id) { return Err(GateError::RevokedGrant); }
+        if self.consumed.contains(&grant.grant_id) { return Err(GateError::ReplayedGrant); }
+        if grant.target != *target { return Err(GateError::GrantMismatch); }
+        if risk > grant.risk_ceiling { return Err(GateError::RiskTooHigh); }
+        if now >= grant.expires_at { return Err(GateError::GrantExpired); }
+        if grant.fencing_epoch != self.current_epoch { return Err(GateError::StaleEpoch); }
+        // Consume before returning a permit. Failed/aborted execution still
+        // burns this one-shot grant; callers must request a fresh grant.
+        self.consumed.insert(grant.grant_id.clone());
+        Ok(Permit { grant_id: grant.grant_id.clone(), target: target.clone(),
+            risk, fencing_epoch: self.current_epoch })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn target() -> ExecutionTarget {
+        ExecutionTarget { machine_id:"motor-01".into(), resource:"coil:10".into(),
+            operation:"motor.start".into(), parameters_digest:"sha256:abc".into(),
+            adapter_id:"motor-adapter".into(), adapter_version:"1.2.0".into() }
+    }
+    fn grant() -> ExecutionGrant {
+        ExecutionGrant { grant_id:"grant-1".into(), issuer:"phonecian-supervisor".into(),
+            subject_node:"node-a".into(), target:target(), risk_ceiling:Risk::High,
+            expires_at:50, fencing_epoch:7 }
+    }
+    fn gate() -> ExecutionGate { let mut g=ExecutionGate::new("node-a"); g.advance_epoch(7).unwrap(); g }
+    #[test] fn default_denies_ungranted_execution() {
+        assert_eq!(ExecutionGate::new("node-a").authorize(&target(),Risk::Low,1,None),Err(GateError::MissingGrant));
+    }
+    #[test] fn exact_target_and_adapter_are_bound() {
+        let mut g=gate(); let mut changed=target(); changed.adapter_version="2.0.0".into();
+        assert_eq!(g.authorize(&changed,Risk::High,2,Some(&grant())),Err(GateError::GrantMismatch));
+    }
+    #[test] fn grant_is_single_use_even_after_permit_return() {
+        let mut g=gate(); let grant=grant();
+        assert!(g.authorize(&target(),Risk::High,2,Some(&grant)).is_ok());
+        assert_eq!(g.authorize(&target(),Risk::High,3,Some(&grant)),Err(GateError::ReplayedGrant));
+    }
+    #[test] fn revocation_is_checked_before_consumption() {
+        let mut g=gate(); g.revoke("grant-1");
+        assert_eq!(g.authorize(&target(),Risk::Low,2,Some(&grant())),Err(GateError::RevokedGrant));
+    }
+    #[test] fn expiry_is_exclusive() {
+        let mut g=gate();
+        assert_eq!(g.authorize(&target(),Risk::Low,50,Some(&grant())),Err(GateError::GrantExpired));
+    }
+    #[test] fn subject_and_issuer_are_required() {
+        let mut g=gate(); let mut x=grant(); x.subject_node="node-b".into();
+        assert_eq!(g.authorize(&target(),Risk::Low,2,Some(&x)),Err(GateError::InvalidGrant));
+        x=grant(); x.issuer.clear();
+        assert_eq!(g.authorize(&target(),Risk::Low,3,Some(&x)),Err(GateError::InvalidGrant));
+    }
+    #[test] fn epoch_and_risk_are_enforced() {
+        let mut g=gate(); let mut x=grant(); x.fencing_epoch=6;
+        assert_eq!(g.authorize(&target(),Risk::Low,2,Some(&x)),Err(GateError::StaleEpoch));
+        x=grant(); x.risk_ceiling=Risk::Low;
+        assert_eq!(g.authorize(&target(),Risk::Medium,3,Some(&x)),Err(GateError::RiskTooHigh));
+    }
+    #[test] fn backwards_clock_and_epoch_are_rejected() {
+        let mut g=gate(); let _=g.authorize(&target(),Risk::Low,10,None);
+        assert_eq!(g.authorize(&target(),Risk::Low,9,None),Err(GateError::ClockMovedBackwards));
+        assert_eq!(g.advance_epoch(6),Err(GateError::EpochMovedBackwards));
+    }
+    #[test] fn malformed_target_is_rejected() {
+        let mut g=gate(); let mut x=target(); x.adapter_id.clear();
+        assert_eq!(g.authorize(&x,Risk::Low,1,Some(&grant())),Err(GateError::InvalidTarget));
+    }
 }
