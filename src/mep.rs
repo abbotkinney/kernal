@@ -1,6 +1,7 @@
 //! Pointer/Echo/Execute/Verify/Receipt protocol validation primitives.
 //! Execution itself remains owned by an explicitly integrated machine adapter.
 use crate::execution_gate::ExecutionTarget;
+use crate::digest::sha256_fields;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pointer { pub request_id:String, pub target:ExecutionTarget, pub pre_state_digest:String, pub fencing_epoch:u64, pub issued_at:u64, pub expires_at:u64 }
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -8,7 +9,7 @@ pub struct Echo { pub request_id:String, pub target:ExecutionTarget, pub pre_sta
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Verification { pub observer_id:String, pub observed_at:u64, pub post_state_digest:String, pub evidence_digest:String, pub passed:bool }
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Receipt { pub request_id:String, pub grant_id:String, pub target:ExecutionTarget, pub fencing_epoch:u64, pub pre_state_digest:String, pub post_state_digest:String, pub adapter_id:String, pub adapter_version:String, pub verification_observer:String, pub verification_evidence:String, pub passed:bool }
+pub struct Receipt { pub request_id:String, pub grant_id:String, pub target:ExecutionTarget, pub fencing_epoch:u64, pub pre_state_digest:String, pub post_state_digest:String, pub adapter_id:String, pub adapter_version:String, pub verification_observer:String, pub verification_evidence:String, pub passed:bool, pub record_digest:String }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MepError { InvalidPointer, ExpiredPointer, PointerMismatch, SameObserver, InvalidEvidence, VerificationFailed, MissingGrant }
 impl Pointer {
@@ -29,7 +30,7 @@ pub fn make_receipt(p:&Pointer,grant_id:&str,v:&Verification)->Result<Receipt,Me
  p.validate()?; if grant_id.trim().is_empty(){return Err(MepError::MissingGrant)}
  if v.observer_id.trim().is_empty()||v.observed_at<p.issued_at||v.post_state_digest.trim().is_empty()||v.evidence_digest.trim().is_empty(){return Err(MepError::InvalidEvidence)}
  if !v.passed{return Err(MepError::VerificationFailed)}
- Ok(Receipt{request_id:p.request_id.clone(),grant_id:grant_id.into(),target:p.target.clone(),fencing_epoch:p.fencing_epoch,pre_state_digest:p.pre_state_digest.clone(),post_state_digest:v.post_state_digest.clone(),adapter_id:p.target.adapter_id.clone(),adapter_version:p.target.adapter_version.clone(),verification_observer:v.observer_id.clone(),verification_evidence:v.evidence_digest.clone(),passed:true})
+ Ok(Receipt{request_id:p.request_id.clone(),grant_id:grant_id.into(),target:p.target.clone(),fencing_epoch:p.fencing_epoch,pre_state_digest:p.pre_state_digest.clone(),post_state_digest:v.post_state_digest.clone(),adapter_id:p.target.adapter_id.clone(),adapter_version:p.target.adapter_version.clone(),verification_observer:v.observer_id.clone(),verification_evidence:v.evidence_digest.clone(),passed:true,record_digest:sha256_fields("mep-receipt-v1", &[&p.request_id,grant_id,&p.target.machine_id,&p.target.resource,&p.target.operation,&p.target.parameters_digest,&p.target.adapter_id,&p.target.adapter_version,&p.pre_state_digest,&v.post_state_digest,&v.observer_id,&v.evidence_digest,&p.fencing_epoch.to_string()])})
 }
 #[cfg(test)] mod tests{
  use super::*;
