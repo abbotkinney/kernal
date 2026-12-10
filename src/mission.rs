@@ -245,13 +245,13 @@ mod tests {
     #[test] fn uncertain_adapter_failure_stops_without_fallback_and_burns_grant(){
         let p=pointer();let g=signed_grant(&p);let adapter=Adapter{calls:Cell::new(0),fail:true};
         let mut h=host();let mut sink=Sink::default();let replay=MemoryReplayStore::default();
-        assert!(matches!(h.run(&p,&g,Risk::Low,&Authority(true),&replay,&Echoer,&adapter,&Verifier{observer:"verifier-c"},&Clock,&mut sink),Err(MissionError::AdapterFailedUncertain(_))));
+        assert!(matches!(h.run(&p,&g,&LowRisk,&Authority(true),&replay,&Echoer,&adapter,&Verifier{observer:"verifier-c"},&Clock,&mut sink),Err(MissionError::AdapterFailedUncertain(_))));
         assert_eq!(adapter.calls.get(),1);assert_eq!(replay.0.lock().unwrap().len(),1);assert!(sink.records.is_empty());
     }
     #[test] fn replayed_grant_never_reaches_adapter(){
         let p=pointer();let g=signed_grant(&p);let adapter=Adapter{calls:Cell::new(0),fail:false};
         let mut h=host();let mut sink=Sink::default();let replay=MemoryReplayStore::default();replay.consume_once("grant-1").unwrap();
-        assert_eq!(h.run(&p,&g,Risk::Low,&Authority(true),&replay,&Echoer,&adapter,&Verifier{observer:"verifier-c"},&Clock,&mut sink),Err(MissionError::Replay("grant-1".into())));
+        assert_eq!(h.run(&p,&g,&LowRisk,&Authority(true),&replay,&Echoer,&adapter,&Verifier{observer:"verifier-c"},&Clock,&mut sink),Err(MissionError::Replay("grant-1".into())));
         assert_eq!(adapter.calls.get(),0);
     }
     #[test] fn unknown_or_high_local_risk_never_consumes_or_executes_a_low_risk_grant(){
@@ -264,13 +264,13 @@ mod tests {
     #[test] fn verifier_must_be_a_different_node_from_executor(){
         let p=pointer();let g=signed_grant(&p);let adapter=Adapter{calls:Cell::new(0),fail:false};
         let mut h=host();let mut sink=Sink::default();let replay=MemoryReplayStore::default();
-        assert_eq!(h.run(&p,&g,Risk::Low,&Authority(true),&replay,&Echoer,&adapter,&Verifier{observer:"executor-a"},&Clock,&mut sink),Err(MissionError::VerifierNotIndependent));
+        assert_eq!(h.run(&p,&g,&LowRisk,&Authority(true),&replay,&Echoer,&adapter,&Verifier{observer:"executor-a"},&Clock,&mut sink),Err(MissionError::VerifierNotIndependent));
         assert!(sink.records.is_empty());
     }
     #[test] fn receipt_sink_failure_is_reported_after_execution(){
         let p=pointer();let g=signed_grant(&p);let adapter=Adapter{calls:Cell::new(0),fail:false};
         let mut h=host();let replay=MemoryReplayStore::default();
-        assert!(matches!(h.run(&p,&g,Risk::Low,&Authority(true),&replay,&Echoer,&adapter,&Verifier{observer:"verifier-c"},&Clock,&mut BrokenSink),Err(MissionError::ReceiptCommitFailedAfterExecution(_))));
+        assert!(matches!(h.run(&p,&g,&LowRisk,&Authority(true),&replay,&Echoer,&adapter,&Verifier{observer:"verifier-c"},&Clock,&mut BrokenSink),Err(MissionError::ReceiptCommitFailedAfterExecution(_))));
         assert_eq!(adapter.calls.get(),1);
     }
     #[test] fn adapter_mismatch_prevents_grant_use(){
@@ -281,7 +281,7 @@ mod tests {
             fn execute(&self,_:&ExecutionTarget)->Result<(),String>{panic!("must not execute")}
         }
         let p=pointer();let g=signed_grant(&p);let mut h=host();let mut sink=Sink::default();let replay=MemoryReplayStore::default();
-        assert_eq!(h.run(&p,&g,Risk::Low,&Authority(true),&replay,&Echoer,&WrongAdapter,&Verifier{observer:"v"},&Clock,&mut sink),Err(MissionError::AdapterMismatch));
+        assert_eq!(h.run(&p,&g,&LowRisk,&Authority(true),&replay,&Echoer,&WrongAdapter,&Verifier{observer:"v"},&Clock,&mut sink),Err(MissionError::AdapterMismatch));
         assert!(replay.0.lock().unwrap().is_empty());
     }
 }
