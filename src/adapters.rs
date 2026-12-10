@@ -138,27 +138,21 @@ struct SrrQueryResponse { assertions: Vec<SrrAssertion> }
 /// Read-only HTTP adapter for the Oracle SRR loopback/HTTPS query API.
 pub struct SrrHttpClient {
     base_url: String,
+    bearer: Option<String>,
     agent: ureq::Agent,
 }
 impl SrrHttpClient {
-    pub fn new(base_url: &str) -> Result<Self, AdapterError> {
+    pub fn new(base_url:&str)->Result<Self,AdapterError>{Self::build(base_url,None)}
+    pub fn new_with_bearer(base_url:&str,token:impl Into<String>)->Result<Self,AdapterError>{
+        let token=token.into();if token.len()<32{return Err(AdapterError::InvalidReference)}
+        Self::build(base_url,Some(token))
+    }
+    fn build(base_url:&str,bearer:Option<String>)->Result<Self,AdapterError>{
         let base=base_url.trim_end_matches('/');
-        let rest=if let Some(v)=base.strip_prefix("https://"){v}
-            else if let Some(v)=base.strip_prefix("http://"){
-                if !(v=="127.0.0.1"||v.starts_with("127.0.0.1:")||v=="localhost"||v.starts_with("localhost:")||v=="[::1]"||v.starts_with("[::1]:")){
-                    return Err(AdapterError::InvalidReference)
-                }
-                v
-            } else { return Err(AdapterError::InvalidReference) };
-        let authority=rest.split('/').next().unwrap_or("");
-        if authority.is_empty()||authority.contains('@')||authority.contains('?')
-            ||authority.contains('#')||authority.bytes().any(|b|b.is_ascii_whitespace())
-            ||rest.contains('?')||rest.contains('#') {
-            return Err(AdapterError::InvalidReference)
-        }
+        validate_local_or_https_origin(base)?;
         let agent=ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(3))
             .timeout_read(Duration::from_secs(3)).timeout_write(Duration::from_secs(3)).build();
-        Ok(Self{base_url:base.to_owned(),agent})
+        Ok(Self{base_url:base.to_owned(),bearer,agent})
     }
     fn query(&self,direction:&str,term:&SrrTerm,limit:usize)->Result<Vec<SrrAssertion>,AdapterError>{
         if !(1..=100).contains(&limit){return Err(AdapterError::QueryLimitExceeded)}
