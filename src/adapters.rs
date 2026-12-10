@@ -368,12 +368,15 @@ impl<'a> AdaptiveInterfaceConstructor<'a> {
         let assertions=self.srr.by_subject(&request.subject,request.limit)?;
         let mut candidates=Vec::new();
         for assertion in assertions {
-            if assertion.predicate!=request.predicate{continue}
+            if assertion.lifecycle!="asserted"||assertion.predicate!=request.predicate{continue}
             let SrrTerm::Iri(uri)=&assertion.object else{continue};
             if !uri.starts_with("lweb://"){continue}
             match self.lweb.resolve(uri,now){
                 Ok(resource)=>{
-                    if resource.uri!=*uri{return Err(AdapterError::IntegrityFailure)}
+                    if resource.uri!=*uri||resource.expires_at<=now||!valid_sha256(&resource.content_id)
+                        ||resource.publisher_id.is_empty()||resource.schema_version.is_empty(){
+                        return Err(AdapterError::IntegrityFailure)
+                    }
                     if request.required_schema_version.as_ref().is_some_and(|v|v!=&resource.schema_version){continue}
                     candidates.push(CapabilityCandidate::new(resource,assertion));
                 }
