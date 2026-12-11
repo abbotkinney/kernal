@@ -44,3 +44,10 @@ This is a local proof of transport and capability discovery, not a production me
 - **Phonecian Supervisor**: registration, grants, leases, capacity, audit, and revocation.
 
 These remain separate systems connected through adapters. The kernel must not duplicate their authoritative responsibilities.
+
+
+## Worker placement
+
+The worker placement contract and lifecycle are documented in [docs/WORKER_PLACEMENT_V0.1.md](docs/WORKER_PLACEMENT_V0.1.md), with an illustrative unassigned record at [examples/worker-placement.example.json](examples/worker-placement.example.json).
+
+These define role-to-host placement defaults, discovery/interview/eligibility/assignment states, hard scheduling constraints, and the ownership boundaries with Oscar, Oracle/SRR, LWeb, RP13/RP13E and Phonecian. They are a specification and example only: no live worker inventory or scheduler is claimed.
