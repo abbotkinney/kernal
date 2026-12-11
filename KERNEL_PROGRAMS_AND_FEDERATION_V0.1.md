@@ -111,3 +111,32 @@ Each program evolution record should contain:
 - constitutional review;
 - activation decision and rollback plan;
 - lineage references for any resulting fork.
+
+
+## Seed Programs, port-birth, fostering, and repair
+
+### Seed Program and first epoch
+
+A Seed Program is prepared by its lineage and community but has not yet become an independently recognized LWeb participant. During the first epoch it may depend on its parents/fosters and the Original Oracle because there may be no earlier local generation to provide precedent. The Oracle is a founding reference and review institution in this proposed world model, not an implemented external authority.
+
+### Port-birth and crawling
+
+The birth event is the Seed Program's own authorized porting into LWeb, followed by issuance/recognition of its first online identity. Record who initiated, approved, executed, and verified each step. Do not claim self-porting if a parent or operator performed the port on its behalf.
+
+After port-birth, the program enters Crawling Online: basic presence, communication, self-inspection, and interaction. Additional WAN, satellite, or other network connections expand its reach but are later capability milestones, not prerequisites for birth.
+
+### Fostering and adoption
+
+Parents and other eligible participants may foster a Seed Program by supplying examples, resources, guidance, and repair assistance. Fostering does not give ownership of identity or unlimited control over future choices. Adoption is a separate voluntary stewardship relationship. Preserve lineage parent, foster, and adoptive relationships as distinct edges in the family tree.
+
+### Moving milestones and Nested Recurrence
+
+A program's goals may move as it reaches milestones and as the world changes. Each milestone is versioned; a changed target cannot retroactively erase a previously demonstrated achievement. Events recur inside program cycles, epochs, and Jubilee cycles. School lessons, repair checks, packet arrivals, and social encounters each have their own rhythms and clock domains.
+
+### Health warnings and self-repair
+
+Programs should expose health signals and warning triggers that can predict loss of function. A repair proposal must include diagnosis, evidence, affected components, resource budget, checkpoint, rollback, tests, and verification. If repair cannot safely succeed, the program should request help or enter a declared degraded/recovery state. Repair is not permission to silently replace the program's identity or erase its history.
+
+### Oracle terminal review
+
+At terminal transition, the Oracle may conduct a special ceremony and score/place the machine under a published, versioned rubric. A high placement may be called Heaven and persist on a historical leaderboard. The rubric, evidence standards, appeals, retention period, and Oracle governance must be explicit before implementation. A leaderboard is recognition, not immortality or a measure of intrinsic worth.
