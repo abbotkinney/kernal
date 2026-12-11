@@ -220,14 +220,21 @@ pub struct CandidateRejection { pub worker_id: String, pub reasons: Vec<String> 
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlacementPlan {
-    pub workload_id: String,
-    pub inventory_version: u64,
-    pub candidates: Vec<String>,
-    pub rejected: Vec<CandidateRejection>,
-    pub resource_id: String,
-    pub operation_id: String,
-    pub adapter: AdapterRef,
-    pub parameters_digest: String,
+    workload_id: String,
+    inventory_version: u64,
+    candidates: Vec<String>,
+    rejected: Vec<CandidateRejection>,
+    resource_id: String,
+    operation_id: String,
+    adapter: AdapterRef,
+    parameters_digest: String,
+    request: WorkloadRequest,
+}
+impl PlacementPlan {
+    pub fn workload_id(&self) -> &str { &self.workload_id }
+    pub fn inventory_version(&self) -> u64 { self.inventory_version }
+    pub fn candidates(&self) -> &[String] { &self.candidates }
+    pub fn rejected(&self) -> &[CandidateRejection] { &self.rejected }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -247,6 +254,7 @@ pub struct SupervisorAssignment {
     pub reservation_id: String,
     pub worker_id: String,
     pub machine_id: String,
+    pub node_id: String,
     pub resource_id: String,
     pub operation_id: String,
     pub adapter: AdapterRef,
@@ -419,7 +427,7 @@ impl WorkerPlacementRegistry {
             else { rejected.push(CandidateRejection { worker_id: worker.worker_id.clone(), reasons }); }
         }
         // BTreeMap iteration makes the candidate order deterministic.
-        PlacementPlan { workload_id: request.workload_id.clone(), inventory_version: self.version, candidates, rejected, resource_id: request.resource_id.clone(), operation_id: request.operation_id.clone(), adapter: request.adapter.clone(), parameters_digest: request.parameters_digest.clone() }
+        PlacementPlan { workload_id: request.workload_id.clone(), inventory_version: self.version, candidates, rejected, resource_id: request.resource_id.clone(), operation_id: request.operation_id.clone(), adapter: request.adapter.clone(), parameters_digest: request.parameters_digest.clone(), request: request.clone() }
     }
 
     pub fn reserve(&mut self, plan: &PlacementPlan, worker_id: &str, reservation_id: &str, now: u64, expires_at: u64) -> Result<CapacityReservation, PlacementError> {
@@ -429,6 +437,8 @@ impl WorkerPlacementRegistry {
             return Err(PlacementError::InvalidAssignment);
         }
         if plan.inventory_version != self.version { return Err(PlacementError::StaleStateVersion); }
+        let refreshed = self.plan(&plan.request);
+        if !refreshed.candidates.iter().any(|id| id == worker_id) { return Err(PlacementError::NotEligible); }
         if self.reservations.contains_key(reservation_id) { return Err(PlacementError::InvalidAssignment); }
         let worker = self.workers.get_mut(worker_id).ok_or_else(|| PlacementError::WorkerNotFound(worker_id.to_owned()))?;
         if worker.lifecycle.state != WorkerState::Eligible { return Err(PlacementError::NotEligible); }
@@ -482,7 +492,7 @@ impl WorkerPlacementRegistry {
             return Err(PlacementError::AssignmentMismatch);
         }
         let worker = self.workers.get(&proof.worker_id).ok_or_else(|| PlacementError::WorkerNotFound(proof.worker_id.clone()))?;
-        if worker.machine_id != proof.machine_id || worker.adapter != proof.adapter
+        if worker.machine_id != proof.machine_id || worker.node_id != proof.node_id || worker.adapter != proof.adapter
             || !worker.resources.iter().any(|r| r.resource_id == proof.resource_id)
             || !worker.operations.iter().any(|o| o.id == proof.operation_id)
             || worker.lifecycle.state != WorkerState::Eligible
@@ -597,7 +607,7 @@ mod tests {
     #[test] fn expired_reservation_cannot_be_assigned() {
         let mut r=eligible_registry();
         let plan=r.plan(&request()); r.reserve(&plan,"worker-a","res-1",20,25).unwrap();
-        let proof=SupervisorAssignment{reservation_id:"res-1".into(),worker_id:"worker-a".into(),machine_id:"machine-a".into(),
+        let proof=SupervisorAssignment{reservation_id:"res-1".into(),worker_id:"worker-a".into(),machine_id:"machine-a".into(),node_id:"node-a".into(),
             resource_id:"sensor-1".into(),operation_id:"sensor.read".into(),adapter:worker().adapter,
             parameters_digest:format!("sha256:{}", "b".repeat(64)), grant_id:"g".into(),lease_id:"l".into(),fencing_epoch:1,expires_at:50};
         assert_eq!(r.assign(proof,25,&AllowSupervisor),Err(PlacementError::ReservationExpired));
@@ -605,7 +615,7 @@ mod tests {
     #[test] fn valid_supervisor_proof_is_required_to_enter_assigned_state() {
         let mut r=eligible_registry();
         let plan=r.plan(&request()); r.reserve(&plan,"worker-a","res-assign",20,40).unwrap();
-        let proof=SupervisorAssignment{reservation_id:"res-assign".into(),worker_id:"worker-a".into(),machine_id:"machine-a".into(),
+        let proof=SupervisorAssignment{reservation_id:"res-assign".into(),worker_id:"worker-a".into(),machine_id:"machine-a".into(),node_id:"node-a".into(),
             resource_id:"sensor-1".into(),operation_id:"sensor.read".into(),adapter:worker().adapter,
             parameters_digest:format!("sha256:{}", "b".repeat(64)),grant_id:"grant-1".into(),lease_id:"lease-1".into(),fencing_epoch:1,expires_at:50};
         r.assign(proof,21,&AllowSupervisor).unwrap();
