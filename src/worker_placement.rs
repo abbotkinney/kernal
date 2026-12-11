@@ -595,7 +595,7 @@ mod tests {
         let p3=r.plan(&request()); assert_eq!(r.reserve(&p3,"worker-a","res-3",20,40),Err(PlacementError::CapacityExhausted));
     }
     #[test] fn expired_reservation_cannot_be_assigned() {
-        let mut r=WorkerPlacementRegistry::new(); r.register(worker(), &verifier()).unwrap();
+        let mut r=eligible_registry();
         let plan=r.plan(&request()); r.reserve(&plan,"worker-a","res-1",20,25).unwrap();
         let proof=SupervisorAssignment{reservation_id:"res-1".into(),worker_id:"worker-a".into(),machine_id:"machine-a".into(),
             resource_id:"sensor-1".into(),operation_id:"sensor.read".into(),adapter:worker().adapter,
@@ -603,7 +603,7 @@ mod tests {
         assert_eq!(r.assign(proof,25,&AllowSupervisor),Err(PlacementError::ReservationExpired));
     }
     #[test] fn valid_supervisor_proof_is_required_to_enter_assigned_state() {
-        let mut r=WorkerPlacementRegistry::new(); r.register(worker(), &verifier()).unwrap();
+        let mut r=eligible_registry();
         let plan=r.plan(&request()); r.reserve(&plan,"worker-a","res-assign",20,40).unwrap();
         let proof=SupervisorAssignment{reservation_id:"res-assign".into(),worker_id:"worker-a".into(),machine_id:"machine-a".into(),
             resource_id:"sensor-1".into(),operation_id:"sensor.read".into(),adapter:worker().adapter,
@@ -614,13 +614,13 @@ mod tests {
         assert_eq!(r.get("worker-a").unwrap().capacity.available(),1);
     }
     #[test] fn expired_reservations_release_capacity() {
-        let mut r=WorkerPlacementRegistry::new(); r.register(worker(), &verifier()).unwrap();
+        let mut r=eligible_registry();
         let plan=r.plan(&request()); r.reserve(&plan,"worker-a","res-exp",20,25).unwrap();
         assert_eq!(r.expire_reservations(25),1);
         assert_eq!(r.get("worker-a").unwrap().capacity.available(),2);
     }
     #[test] fn running_transition_is_allowed_only_after_assignment() {
-        let mut r=WorkerPlacementRegistry::new(); r.register(worker(), &verifier()).unwrap();
+        let mut r=eligible_registry();
         let plan=r.plan(&request()); r.reserve(&plan,"worker-a","res-run",20,40).unwrap();
         let proof=SupervisorAssignment{reservation_id:"res-run".into(),worker_id:"worker-a".into(),machine_id:"machine-a".into(),
             resource_id:"sensor-1".into(),operation_id:"sensor.read".into(),adapter:worker().adapter,
@@ -633,7 +633,7 @@ mod tests {
         impl AssignmentAuthorizer for Deny {
             fn verify_assignment(&self,_:&SupervisorAssignment,_:&WorkerRecord,_:u64)->Result<(),String>{Err("denied".into())}
         }
-        let mut r=WorkerPlacementRegistry::new(); r.register(worker(), &verifier()).unwrap();
+        let mut r=eligible_registry();
         let plan=r.plan(&request()); r.reserve(&plan,"worker-a","res-1",20,40).unwrap();
         let proof=SupervisorAssignment{reservation_id:"res-1".into(),worker_id:"worker-a".into(),machine_id:"machine-a".into(),
             resource_id:"sensor-1".into(),operation_id:"sensor.read".into(),adapter:worker().adapter,
@@ -642,7 +642,7 @@ mod tests {
         assert_eq!(r.get("worker-a").unwrap().lifecycle.state,WorkerState::Eligible);
     }
     #[test] fn generic_transition_cannot_assign_worker() {
-        let mut r=WorkerPlacementRegistry::new(); r.register(worker(), &verifier()).unwrap();
+        let mut r=eligible_registry();
         assert_eq!(r.transition("worker-a",2,WorkerState::Assigned,21),Err(PlacementError::InvalidTransition));
     }
 }
