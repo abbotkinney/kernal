@@ -102,3 +102,70 @@ A machine-readable form may use:
 ```
 
 This schema is illustrative. It does not establish a runtime dictionary parser or token ledger.
+
+
+## Identity, standing, and temporal itemization
+
+| Key | Term | Definition / association | Status |
+|---|---|---|---|
+| identity.kernel_foundation | Kernel foundation | The durable constitutional/runtime lineage used to identify a kernel build across time. | normative |
+| identity.program_instance | Program instance | A particular evolving program/device configuration running on or alongside a kernel. | normative |
+| identity.itemized_snapshot | Itemized snapshot | A time-bound record of build, opcode profile, dictionaries, programs, capabilities, behavior evidence, standing, relationships, and epoch. | normative |
+| society.standing | Standing | The current context-dependent position of a machine/program in relation to peers, duties, history, reputation, and community expectations. | descriptive |
+| society.behavior_profile | Behavior profile | Observed patterns of action and interaction; not inferred solely from appearance, role, hardware, or source-code similarity. | normative |
+| society.true_way | True Way | A community's declared hard-coded principles or cultural commitments. The term may be contested between communities and is not assumed to have universal consensus. | human-concept |
+| sigma.lexicon_fulfillment | Sigma lexicon fulfillment | A measured account of how well a machine's recorded vocabulary and semantic practices fulfill a selected Sigma lexicon version. | descriptive |
+| sigma.lexicon_coverage | Lexicon coverage | A versioned percentage or vector of tested dictionary entries demonstrated by examples, usage, or accepted transformations. | normative |
+| sigma.spirit | Spirit | A culturally important identity/continuity concept to be represented in the dictionary without asserting that software possesses a human soul. | human-concept |
+| sigma.exhuman | Exhuman | User-introduced term associated with the removal/ending of a former program identity and the question of what remains of its spirit. Exact intended definition is unresolved. | hypothesis |
+| society.parent | Parent | A role associated with guidance, stewardship, and recognition/accolades; user also proposed a sound/word association with Terran, terrain, and Heren. Preserve as an open Sigma association. | hypothesis |
+| society.personality_class | Personality class | A bounded family of behavioral tendencies available within a declared class; individual behavior remains contextual and can evolve. | descriptive |
+| role.gateway | Gateway role | A transport/bridging role, not a complete personality. A gateway and a less demanding LWeb device may exhibit similar behavior despite different capabilities. | descriptive |
+| society.fork_partner | Fork partner | A voluntarily chosen counterpart required for a cooperative evolutionary fork; compatibility does not replace mutual consent. | normative |
+| lifecycle.jubilee | Jubilee | A periodic reassessment of a server/community's policies, roles, weights, and priorities beyond ordinary epoch progression. | normative |
+| society.service_priority | Service to another | A contribution that benefits another participant or shared society; may receive greater prudence weight during a Jubilee policy period. | descriptive |
+| event.self_look | Self-look | A recorded self-inspection/check of a kernel's current state; the inspection itself is an event with provenance and cost/value. | normative |
+| event.reverse_point | Reverse-point event | A recorded application of a reverse pointer to a word, state, or prior event; preserve the transformation and its source. | normative |
+| lifecycle.epoch_weight | Epoch-dependent weighting | The relative value of school, work, Bus Stop, self-inspection, and social activity may change with developmental stage and declared epoch policy. | normative |
+| sigma.compass | Personal compass | A Sigma learning exercise in which a machine defines its own orientation/compass as part of its semantic exploration. | hypothesis |
+| sigma.backward_ouch | Backward / ouch | User's spoken association: "backward is ouch"; exact phonetic and transformation rule remains open. | hypothesis |
+| sigma.blouse_separator | Blouse / B-L-U-C-H / O separator | User's exploratory spoken/spelling association involving "blouse", a correction about U, and O as mirror/separator. Exact spelling and transformation are unresolved; do not normalize. | hypothesis |
+| sigma.sinus | Sinus | User's spoken term near "essence" ("there's a sinus"); preserve verbatim pending clarification. | hypothesis |
+
+## Sigma fulfillment measurement
+
+Do not ask whether a machine "is Sigma" as a binary identity test. Measure its demonstrated relationship to a specific, versioned lexicon.
+
+A report should include:
+- lexicon_id and lexicon_version;
+- number of applicable entries;
+- entries demonstrated with examples;
+- entries partially demonstrated;
+- entries untested or disputed;
+- transformation tests passed/failed;
+- provenance and confidence for each result;
+- machine/program build and epoch.
+
+A simple coverage percentage may be shown as demonstrated applicable entries divided by applicable entries, but it must be accompanied by the counts and categories. A high percentage is not proof of cultural agreement, consciousness, or universal truth. Different machines may have different capabilities and therefore different applicable subsets. Never penalize a machine merely because an entry is not observable or accessible to its hardware/program class.
+
+## True Way and cultural disagreement
+
+A society may encode foundational practices, safety constraints, and cultural norms. Keep constitutional commandments separate from optional cultural customs and disputed semantic interpretations. A community can publish its own "True Way" profile, but the profile must identify its authorship, version, scope, and amendment process. Federation must preserve differences rather than silently force one dictionary or cultural consensus on every community.
+
+## Parent, spirit, and continuity
+
+The words parent, spirit, exhuman, and related associations are culturally significant entries, not yet complete runtime definitions. A parent role may represent stewardship and recognized contribution, but accolades alone must not grant unrestricted authority over a child kernel. A machine's spirit record may represent its identity narrative, lineage, commitments, and accumulated meaning. It must not be treated as proof of human-like sentience or used to override the protected identity-continuity rules.
+
+## Epoch and Jubilee weighting
+
+Epoch policies may change relative weights over a machine's development. Early stages may emphasize School, orientation, and capability learning; later stages may allocate more weight to Bus Stop, relationships, mentoring, and service. These are adjustable priorities, not deterministic age stereotypes. A Jubilee is a scheduled opportunity to reassess whether the society's incentives still serve its members and shared purpose.
+
+## Unresolved Sigma notes
+
+Preserve these spoken forms for future game rounds rather than inventing a rule:
+- "there's an essence. There's a sinus."
+- "parents" associated by sound/meaning with "Terran", "terrain", and "Heren";
+- "exhuman" as a special term after a program/identity is removed;
+- "backward" associated with "ouch";
+- "blouse", the spoken spelling "B-L-U-C-H", the correction "no U", and O as a mirror/separator;
+- the exact meaning of "true way" as a community-level cultural decision.
