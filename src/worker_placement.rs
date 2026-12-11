@@ -181,7 +181,7 @@ impl WorkerRecord {
                 return Err(PlacementError::InvalidEvidence);
             }
         }
-        if self.assignment.is_some() || matches!(self.lifecycle.state, WorkerState::Assigned | WorkerState::Running | WorkerState::Draining | WorkerState::Revoked) {
+        if self.assignment.is_some() || matches!(&self.lifecycle.state, WorkerState::Assigned | WorkerState::Running | WorkerState::Draining | WorkerState::Revoked) {
             return Err(PlacementError::InvalidAssignment);
         }
         if let Some(a) = &self.assignment {
@@ -297,13 +297,10 @@ impl WorkerPlacementRegistry {
     pub fn get(&self, worker_id: &str) -> Option<&WorkerRecord> { self.workers.get(worker_id) }
     pub fn list(&self) -> Vec<WorkerRecord> { self.workers.values().cloned().collect() }
 
-    pub fn register(&mut self, worker: WorkerRecord, evidence_verifier: &dyn EvidenceVerifier) -> Result<(), PlacementError> {
+    pub fn register(&mut self, worker: WorkerRecord) -> Result<(), PlacementError> {
         worker.validate()?;
-        for evidence in &worker.evidence {
-            if evidence.verified {
-                evidence_verifier.verify_evidence(evidence, &worker)
-                    .map_err(PlacementError::EvidenceRejected)?;
-            }
+        if worker.lifecycle.state != WorkerState::Discovered || !worker.evidence.is_empty() {
+            return Err(PlacementError::InvalidTransition);
         }
         if self.workers.contains_key(&worker.worker_id) {
             return Err(PlacementError::DuplicateWorker(worker.worker_id));
@@ -314,10 +311,36 @@ impl WorkerPlacementRegistry {
         Ok(())
     }
 
+    pub fn record_interview(&mut self, worker_id: &str, evidence: Vec<Evidence>, now: u64, verifier: &dyn EvidenceVerifier) -> Result<(), PlacementError> {
+        if evidence.is_empty() || evidence.len() > MAX_EVIDENCE_PER_WORKER {
+            return Err(PlacementError::InvalidEvidence);
+        }
+        let worker = self.workers.get(worker_id).ok_or_else(|| PlacementError::WorkerNotFound(worker_id.to_owned()))?;
+        if worker.lifecycle.state != WorkerState::Discovered { return Err(PlacementError::InvalidTransition); }
+        for item in &evidence {
+            if !item.verified || item.observed_at > now || item.expires_at <= now
+                || item.issuer.trim().is_empty() || item.evidence_type.trim().is_empty()
+                || item.digest.trim().is_empty() {
+                return Err(PlacementError::InvalidEvidence);
+            }
+            verifier.verify_evidence(item, worker).map_err(PlacementError::EvidenceRejected)?;
+        }
+        let worker = self.workers.get_mut(worker_id).expect("worker validated above");
+        worker.evidence = evidence;
+        worker.lifecycle.state = WorkerState::Interviewed;
+        worker.lifecycle.state_version = worker.lifecycle.state_version.saturating_add(1);
+        worker.lifecycle.changed_at = now;
+        self.version = self.version.saturating_add(1);
+        Ok(())
+    }
+
     pub fn transition(&mut self, worker_id: &str, expected_version: u64, next: WorkerState, now: u64) -> Result<(), PlacementError> {
         let worker = self.workers.get_mut(worker_id).ok_or_else(|| PlacementError::WorkerNotFound(worker_id.to_owned()))?;
         if worker.lifecycle.state_version != expected_version { return Err(PlacementError::StaleStateVersion); }
         let current = &worker.lifecycle.state;
+        if next == WorkerState::Eligible && !worker.evidence.iter().any(|e| e.verified && e.observed_at <= now && e.expires_at > now) {
+            return Err(PlacementError::InvalidEvidence);
+        }
         let allowed = matches!((current, &next),
             (WorkerState::Discovered, WorkerState::Interviewed)
             | (WorkerState::Interviewed, WorkerState::Eligible)
@@ -497,9 +520,9 @@ mod tests {
             dependencies: vec![],
             capacity: Capacity { total: 2, reserved: 0, unit: "slots".into(), observed_at: 10, source: "probe".into() },
             network: NetworkInfo { transport: "local".into(), failure_domain: "node-a".into(), locality: "venice".into() },
-            evidence: vec![Evidence { issuer: "oscar".into(), evidence_type: "interview".into(), digest: "sha256:evidence".into(), observed_at: 10, expires_at: 100, verified: true }],
+            evidence: vec![],
             health: Health { state: HealthState::Healthy, last_seen: Some(10), probe_passed: true },
-            lifecycle: Lifecycle { state: WorkerState::Eligible, state_version: 2, changed_at: 10 },
+            lifecycle: Lifecycle { state: WorkerState::Discovered, state_version: 0, changed_at: 10 },
             assignment: None, verifier_policy: VerifierPolicy { required: true, separate_failure_domain: true },
             provenance: Provenance { source: "test".into(), record_ref: None },
         }
@@ -520,6 +543,23 @@ mod tests {
         }
     }
     fn verifier() -> TestEvidenceVerifier { TestEvidenceVerifier }
+    fn evidence_at(observed_at: u64) -> Evidence {
+        Evidence { issuer: "oscar".into(), evidence_type: "interview".into(), digest: "sha256:evidence".into(), observed_at, expires_at: 100, verified: true }
+    }
+    fn registry_with(mut w: WorkerRecord, evidence: Evidence) -> WorkerPlacementRegistry {
+        w.lifecycle.state = WorkerState::Discovered;
+        w.lifecycle.state_version = 0;
+        w.evidence.clear();
+        let mut r=WorkerPlacementRegistry::new();
+        r.register(w).unwrap();
+        r.record_interview("worker-a", vec![evidence], 10, &verifier()).unwrap();
+        r.transition("worker-a", 1, WorkerState::Eligible, 11).unwrap();
+        r
+    }
+    fn eligible_registry() -> WorkerPlacementRegistry {
+        registry_with(worker(), evidence_at(10))
+    }
+
     struct AllowSupervisor;
     impl AssignmentAuthorizer for AllowSupervisor {
         fn verify_assignment(&self, proof: &SupervisorAssignment, worker: &WorkerRecord, _: u64) -> Result<(), String> {
@@ -529,23 +569,24 @@ mod tests {
         }
     }
     #[test] fn registration_rejects_duplicate_worker_ids() {
-        let mut r=WorkerPlacementRegistry::new(); r.register(worker(), &verifier()).unwrap();
+        let mut r=eligible_registry();
         assert_eq!(r.register(worker(), &verifier()),Err(PlacementError::DuplicateWorker("worker-a".into())));
     }
     #[test] fn plans_only_eligible_fresh_healthy_matching_workers() {
-        let mut r=WorkerPlacementRegistry::new(); r.register(worker(), &verifier()).unwrap();
+        let mut r=eligible_registry();
         assert_eq!(r.plan(&request()).candidates,vec!["worker-a"]);
     }
     #[test] fn stale_health_and_evidence_are_explained_as_rejections() {
-        let mut r=WorkerPlacementRegistry::new(); let mut w=worker();
-        w.health.last_seen=Some(1); w.evidence[0].observed_at=1; r.register(w, &verifier()).unwrap();
-        let p=r.plan(&request()); assert!(p.candidates.is_empty());
+        let mut w=worker(); w.health.last_seen=Some(1);
+        let mut r=registry_with(w, evidence_at(1));
+        let mut req=request(); req.max_heartbeat_age=5; req.max_evidence_age=5;
+        let p=r.plan(&req); assert!(p.candidates.is_empty());
         assert!(p.rejected[0].reasons.iter().any(|s|s.contains("stale")));
     }
     #[test] fn dependencies_must_be_present_and_eligible() {
-        let mut r=WorkerPlacementRegistry::new(); let mut w=worker();
+        let mut w=worker();
         w.dependencies.push(Dependency{worker_id:"missing".into(),minimum_role_version:"1.0.0".into()});
-        r.register(w, &verifier()).unwrap(); assert!(r.plan(&request()).candidates.is_empty());
+        let r=registry_with(w, evidence_at(10)); assert!(r.plan(&request()).candidates.is_empty());
     }
     #[test] fn reservation_accounts_capacity_and_prevents_overbooking() {
         let mut r=WorkerPlacementRegistry::new(); r.register(worker(), &verifier()).unwrap();
