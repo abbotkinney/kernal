@@ -578,6 +578,17 @@ mod tests {
             } else { Ok(()) }
         }
     }
+    #[test] fn unverified_interview_cannot_advance_worker_to_eligible() {
+        let mut r=WorkerPlacementRegistry::new(); r.register(worker()).unwrap();
+        let mut evidence=evidence_at(10); evidence.verified=false;
+        assert_eq!(r.record_interview("worker-a",vec![evidence],10,&verifier()),Err(PlacementError::InvalidEvidence));
+        assert_eq!(r.get("worker-a").unwrap().lifecycle.state,WorkerState::Discovered);
+    }
+    #[test] fn stale_placement_plan_cannot_reserve_capacity() {
+        let mut r=eligible_registry(); let plan=r.plan(&request());
+        r.transition("worker-a",2,WorkerState::Unavailable,21).unwrap();
+        assert_eq!(r.reserve(&plan,"worker-a","stale-plan",21,40),Err(PlacementError::StaleStateVersion));
+    }
     #[test] fn registration_rejects_duplicate_worker_ids() {
         let mut r=eligible_registry();
         assert_eq!(r.register(worker()),Err(PlacementError::DuplicateWorker("worker-a".into())));
