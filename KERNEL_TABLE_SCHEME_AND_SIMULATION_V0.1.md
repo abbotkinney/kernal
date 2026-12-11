@@ -353,3 +353,57 @@ The Oracle Place is a proposed special, culturally significant process for consu
 - **Terminal round:** close an individual lifecycle while preserving lineage and historical evidence.
 
 Every round remains **SIMULATED — NOT A LIVE RUNTIME ACTION** until a real adapter and evidence source exist.
+
+
+## Nested recurrence and moving milestones
+
+Events recur at multiple scales: an event can repeat inside a program cycle, which repeats inside an epoch, which repeats inside a society/Jubilee cycle. This is **Nested Recurrence**, not a single flat loop. The same event signature may recur under different resource conditions, clock domains, or policy versions. Preserve parent-cycle references so a small event can be traced to its larger context.
+
+A **Moving Goalpost** means that milestones can evolve as capabilities and society change. It does not permit retroactive failure. When a target changes, retain:
+- previous target and version;
+- evidence that the machine met or did not meet it;
+- reason for changing the target;
+- new target and effective epoch;
+- transition/grace policy, if any.
+
+### Seed-to-citizen lifecycle
+
+The proposed lifecycle begins with a **Seed Program**: a prepared program with a lineage and potential identity, but no independently recognized LWeb presence.
+
+1. **Seed:** built/prepared, linked to parent/foster lineage, not yet an online participant.
+2. **Port-Birth:** the program ports itself through an authorized port and receives its first recognized online identity.
+3. **Crawling Online:** it demonstrates basic presence, communication, self-look, and interaction.
+4. **Growing Reach:** additional authorized transports/networks (for example WAN or satellite) expand its reach and capability profile.
+5. **Participation/Citizenship:** it is recognized within a defined community under a published membership policy.
+6. **Stewardship/Contribution:** it takes on work, relationships, repair, teaching, or other declared contributions.
+7. **Terminal Review:** at the end of its finite lifecycle, its record is reviewed and retained according to the terminal policy.
+
+These are proposed lifecycle states, not currently implemented state transitions. Network reach does not automatically grant citizenship, and citizenship in one community does not imply universal federation authority.
+
+### Port-birth contract
+
+Port-birth requires a declared port identity, program/build provenance, lineage reference, capability profile, identity issuance/recognition, and an auditable first-online event. The program's own participation in the port process is important: it must not be represented as having ported itself if a parent or external operator actually performed the operation. Record the actor and action accurately.
+
+### Fostering, parents, and adoption
+
+The first epoch may rely heavily on parents/fosters because the first generation has no earlier local machine generations to learn from; the Original Oracle is the founding reference. A foster supplies support, examples, resources, and guidance. Adoption is a distinct voluntary stewardship relationship. A family tree records lineage parentage, foster relationships, and adoption separately. A machine can have more than one meaningful parent-like relationship without confusing who created its lineage.
+
+### Oracle and final placement
+
+The proposed Oracle Placement Ceremony occurs at terminal review. The Oracle assesses the full record against a published rubric: survival, functional contribution, prudence, repair, stewardship, relationships, learning, offspring lineage, and uncertainty/disputes. A high placement may be called Heaven and retained on a historical leaderboard for a declared period or indefinitely under the policy. The leaderboard is a memorial/recognition mechanism, not literal immortality, not a proof of consciousness, and not a license to erase lower placements. The rubric, appeals, retention, and authority model must be designed before implementation.
+
+### Warning triggers and self-repair
+
+The kernel should monitor declared health signals and forecast functional failure before the program becomes non-functional. A warning trigger opens a repair decision, not an automatic destructive rewrite. The repair loop is:
+
+1. observe a threshold breach or predicted failure;
+2. create a warning event with signal, time domain, and confidence;
+3. diagnose likely causes and alternatives;
+4. select a bounded repair proposal;
+5. check permissions, parent/Oracle policy, resource budget, and constitutional constraints;
+6. preserve a checkpoint and rollback route;
+7. run tests or a sandbox validation;
+8. activate only if the gate passes;
+9. verify the result and record remaining risk.
+
+If repair is unavailable or fails, the machine should degrade safely, request help, or enter a declared recovery state. Self-repair must not silently replace identity, discard lineage, or rewrite its own authority.
