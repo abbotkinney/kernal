@@ -202,6 +202,7 @@ pub struct WorkloadRequest {
     pub resource_id: String,
     pub operation_id: String,
     pub adapter: AdapterRef,
+    pub parameters_digest: String,
     pub max_risk: Risk,
     pub now: u64,
     pub max_heartbeat_age: u64,
@@ -219,6 +220,10 @@ pub struct PlacementPlan {
     pub inventory_version: u64,
     pub candidates: Vec<String>,
     pub rejected: Vec<CandidateRejection>,
+    pub resource_id: String,
+    pub operation_id: String,
+    pub adapter: AdapterRef,
+    pub parameters_digest: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -227,6 +232,10 @@ pub struct CapacityReservation {
     pub workload_id: String,
     pub worker_id: String,
     pub expires_at: u64,
+    pub resource_id: String,
+    pub operation_id: String,
+    pub adapter: AdapterRef,
+    pub parameters_digest: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -237,6 +246,7 @@ pub struct SupervisorAssignment {
     pub resource_id: String,
     pub operation_id: String,
     pub adapter: AdapterRef,
+    pub parameters_digest: String,
     pub grant_id: String,
     pub lease_id: String,
     pub fencing_epoch: u64,
@@ -327,10 +337,11 @@ impl WorkerPlacementRegistry {
         if !allowed || matches!(&next, WorkerState::Assigned | WorkerState::Running) {
             return Err(PlacementError::InvalidTransition);
         }
+        let retiring = next == WorkerState::Retired;
         worker.lifecycle.state = next;
         worker.lifecycle.state_version = worker.lifecycle.state_version.saturating_add(1);
         worker.lifecycle.changed_at = now;
-        if next == WorkerState::Retired && worker.assignment.take().is_some() {
+        if retiring && worker.assignment.take().is_some() {
             worker.capacity.reserved = worker.capacity.reserved.saturating_sub(1);
         }
         self.version = self.version.saturating_add(1);
@@ -381,19 +392,26 @@ impl WorkerPlacementRegistry {
             else { rejected.push(CandidateRejection { worker_id: worker.worker_id.clone(), reasons }); }
         }
         // BTreeMap iteration makes the candidate order deterministic.
-        PlacementPlan { workload_id: request.workload_id.clone(), inventory_version: self.version, candidates, rejected }
+        PlacementPlan { workload_id: request.workload_id.clone(), inventory_version: self.version, candidates, rejected, resource_id: request.resource_id.clone(), operation_id: request.operation_id.clone(), adapter: request.adapter.clone(), parameters_digest: request.parameters_digest.clone() }
     }
 
-    pub fn reserve(&mut self, worker_id: &str, workload_id: &str, reservation_id: &str, now: u64, expires_at: u64) -> Result<CapacityReservation, PlacementError> {
-        if reservation_id.trim().is_empty() || workload_id.trim().is_empty() || expires_at <= now {
+    pub fn reserve(&mut self, plan: &PlacementPlan, worker_id: &str, reservation_id: &str, now: u64, expires_at: u64) -> Result<CapacityReservation, PlacementError> {
+        if reservation_id.trim().is_empty() || plan.workload_id.trim().is_empty() || expires_at <= now {
             return Err(PlacementError::InvalidAssignment);
         }
+        if plan.inventory_version != self.version { return Err(PlacementError::StaleStateVersion); }
+        if !plan.candidates.iter().any(|id| id == worker_id) { return Err(PlacementError::NotEligible); }
         if self.reservations.contains_key(reservation_id) { return Err(PlacementError::InvalidAssignment); }
         let worker = self.workers.get_mut(worker_id).ok_or_else(|| PlacementError::WorkerNotFound(worker_id.to_owned()))?;
         if worker.lifecycle.state != WorkerState::Eligible { return Err(PlacementError::NotEligible); }
         if worker.capacity.available() == 0 { return Err(PlacementError::CapacityExhausted); }
         worker.capacity.reserved += 1;
-        let reservation = CapacityReservation { reservation_id: reservation_id.to_owned(), workload_id: workload_id.to_owned(), worker_id: worker_id.to_owned(), expires_at };
+        let reservation = CapacityReservation {
+            reservation_id: reservation_id.to_owned(), workload_id: plan.workload_id.clone(),
+            worker_id: worker_id.to_owned(), expires_at, resource_id: plan.resource_id.clone(),
+            operation_id: plan.operation_id.clone(), adapter: plan.adapter.clone(),
+            parameters_digest: plan.parameters_digest.clone(),
+        };
         self.reservations.insert(reservation_id.to_owned(), reservation.clone());
         self.version = self.version.saturating_add(1);
         Ok(reservation)
@@ -414,12 +432,18 @@ impl WorkerPlacementRegistry {
         if proof.grant_id.trim().is_empty() || proof.lease_id.trim().is_empty() || proof.fencing_epoch == 0 {
             return Err(PlacementError::InvalidAssignment);
         }
-        if reservation.worker_id != proof.worker_id { return Err(PlacementError::AssignmentMismatch); }
+        if reservation.worker_id != proof.worker_id || reservation.resource_id != proof.resource_id
+            || reservation.operation_id != proof.operation_id || reservation.adapter != proof.adapter
+            || reservation.parameters_digest != proof.parameters_digest {
+            return Err(PlacementError::AssignmentMismatch);
+        }
         let worker = self.workers.get(&proof.worker_id).ok_or_else(|| PlacementError::WorkerNotFound(proof.worker_id.clone()))?;
         if worker.machine_id != proof.machine_id || worker.adapter != proof.adapter
             || !worker.resources.iter().any(|r| r.resource_id == proof.resource_id)
             || !worker.operations.iter().any(|o| o.id == proof.operation_id)
-            || worker.lifecycle.state != WorkerState::Eligible {
+            || worker.lifecycle.state != WorkerState::Eligible
+            || !proof.parameters_digest.starts_with("sha256:") || proof.parameters_digest.len() != 71
+            || !proof.parameters_digest[7..].bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()) {
             return Err(PlacementError::AssignmentMismatch);
         }
         authorizer.verify_assignment(&proof, worker, now).map_err(PlacementError::SupervisorDenied)?;
@@ -430,7 +454,7 @@ impl WorkerPlacementRegistry {
         worker.assignment = Some(Assignment {
             reservation_id: proof.reservation_id.clone(), grant_id: proof.grant_id,
             lease_id: proof.lease_id, fencing_epoch: proof.fencing_epoch, expires_at: proof.expires_at,
-            resource_id: proof.resource_id, operation_id: proof.operation_id,
+            resource_id: proof.resource_id, operation_id: proof.operation_id, parameters_digest: proof.parameters_digest,
         });
         self.reservations.remove(&proof.reservation_id);
         self.version = self.version.saturating_add(1);
@@ -462,7 +486,7 @@ mod tests {
     fn request() -> WorkloadRequest {
         WorkloadRequest { workload_id: "job-1".into(), resource_id: "sensor-1".into(),
             operation_id: "sensor.read".into(), adapter: AdapterRef { id: "sensor-adapter".into(), version: "1.0.0".into() },
-            max_risk: Risk::Low, now: 20, max_heartbeat_age: 30, max_evidence_age: 30,
+            parameters_digest: format!("sha256:{}", "b".repeat(64)), max_risk: Risk::Low, now: 20, max_heartbeat_age: 30, max_evidence_age: 30,
             required_locality: Some("venice".into()), require_independent_verifier: true }
     }
     struct TestEvidenceVerifier;
@@ -504,16 +528,16 @@ mod tests {
     }
     #[test] fn reservation_accounts_capacity_and_prevents_overbooking() {
         let mut r=WorkerPlacementRegistry::new(); r.register(worker(), &verifier()).unwrap();
-        r.reserve("worker-a","job-1","res-1",20,40).unwrap();
-        r.reserve("worker-a","job-2","res-2",20,40).unwrap();
-        assert_eq!(r.reserve("worker-a","job-3","res-3",20,40),Err(PlacementError::CapacityExhausted));
+        let p1=r.plan(&request()); r.reserve(&p1,"worker-a","res-1",20,40).unwrap();
+        let p2=r.plan(&request()); r.reserve(&p2,"worker-a","res-2",20,40).unwrap();
+        let p3=r.plan(&request()); assert_eq!(r.reserve(&p3,"worker-a","res-3",20,40),Err(PlacementError::CapacityExhausted));
     }
     #[test] fn expired_reservation_cannot_be_assigned() {
-        let mut r=WorkerPlacementRegistry::new(); r.register(worker()).unwrap();
-        r.reserve("worker-a","job-1","res-1",20,25).unwrap();
+        let mut r=WorkerPlacementRegistry::new(); r.register(worker(), &verifier()).unwrap();
+        let plan=r.plan(&request()); r.reserve(&plan,"worker-a","res-1",20,25).unwrap();
         let proof=SupervisorAssignment{reservation_id:"res-1".into(),worker_id:"worker-a".into(),machine_id:"machine-a".into(),
             resource_id:"sensor-1".into(),operation_id:"sensor.read".into(),adapter:worker().adapter,
-            grant_id:"g".into(),lease_id:"l".into(),fencing_epoch:1,expires_at:50};
+            parameters_digest:format!("sha256:{}", "b".repeat(64)), grant_id:"g".into(),lease_id:"l".into(),fencing_epoch:1,expires_at:50};
         assert_eq!(r.assign(proof,25,&AllowSupervisor),Err(PlacementError::ReservationExpired));
     }
     #[test] fn assignment_requires_supervisor_authorization_and_exact_binding() {
@@ -522,7 +546,7 @@ mod tests {
             fn verify_assignment(&self,_:&SupervisorAssignment,_:&WorkerRecord,_:u64)->Result<(),String>{Err("denied".into())}
         }
         let mut r=WorkerPlacementRegistry::new(); r.register(worker()).unwrap();
-        r.reserve("worker-a","job-1","res-1",20,40).unwrap();
+        let plan=r.plan(&request()); r.reserve(&plan,"worker-a","res-1",20,40).unwrap();
         let proof=SupervisorAssignment{reservation_id:"res-1".into(),worker_id:"worker-a".into(),machine_id:"machine-a".into(),
             resource_id:"sensor-1".into(),operation_id:"sensor.read".into(),adapter:worker().adapter,
             grant_id:"g".into(),lease_id:"l".into(),fencing_epoch:1,expires_at:50};
