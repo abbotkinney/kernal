@@ -320,3 +320,6 @@ pub mod receipt_store;
 
 /// Strict signed data-only ability packages and explicit resource binding.
 pub mod ability_package;
+
+/// Worker inventory, eligibility checks, capacity reservations and placement plans.
+pub mod worker_placement;
