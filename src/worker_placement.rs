@@ -570,7 +570,7 @@ mod tests {
     }
     #[test] fn registration_rejects_duplicate_worker_ids() {
         let mut r=eligible_registry();
-        assert_eq!(r.register(worker(), &verifier()),Err(PlacementError::DuplicateWorker("worker-a".into())));
+        assert_eq!(r.register(worker()),Err(PlacementError::DuplicateWorker("worker-a".into())));
     }
     #[test] fn plans_only_eligible_fresh_healthy_matching_workers() {
         let mut r=eligible_registry();
@@ -589,7 +589,7 @@ mod tests {
         let r=registry_with(w, evidence_at(10)); assert!(r.plan(&request()).candidates.is_empty());
     }
     #[test] fn reservation_accounts_capacity_and_prevents_overbooking() {
-        let mut r=WorkerPlacementRegistry::new(); r.register(worker(), &verifier()).unwrap();
+        let mut r=eligible_registry();
         let p1=r.plan(&request()); r.reserve(&p1,"worker-a","res-1",20,40).unwrap();
         let p2=r.plan(&request()); r.reserve(&p2,"worker-a","res-2",20,40).unwrap();
         let p3=r.plan(&request()); assert_eq!(r.reserve(&p3,"worker-a","res-3",20,40),Err(PlacementError::CapacityExhausted));
