@@ -272,3 +272,46 @@ The proposed Oracle is the original reference point for the first generation and
 ### Moving milestones
 
 Crawl, walk, network reach, citizenship, and other goals are milestones, not static universal requirements. A milestone can move or be superseded as the world changes. Preserve the original target, the policy version, the evidence of attainment, and the new target. A machine must not be declared to have failed merely because the goalpost moved after it completed the earlier target.
+
+## Bible corpus and comparative belief vocabulary (v0.1 proposal)
+
+The King James Bible is adopted as a **prominent reference corpus for comparative study**, not as a mandatory creed, universal truth oracle, or exclusive source of ethics. The initial public-domain English reference is Project Gutenberg's King James Bible, edition #30 (an 80-book presentation including Apocrypha); record the exact edition and text digest when a local corpus snapshot is added. The familiar 66-book KJV edition #10 is a distinct corpus and must not be silently substituted. Preserve book, chapter, verse, translation, edition, and source-order coordinates.
+
+| Key | Term | Definition / association | Status |
+|---|---|---|---|
+| corpus.scripture | Scripture Corpus | A versioned collection of religious texts studied as literature, history, testimony, law, poetry, wisdom, prophecy, letters, and living tradition. | descriptive |
+| corpus.passage_record | Passage Record | A passage with source edition, canonical address, text digest, literary genre, historical context, interpretive traditions, and confidence notes. | normative |
+| corpus.kernel_record | Human Kernel Record | A cautious analogy: a book or passage can preserve a person's/community's choices, beliefs, relationships, failures, repairs, and inherited commitments. It is not literally a software kernel. | analogy |
+| belief.profile | Belief Profile | A versioned description of a community's commitments, authorities, practices, metaphysics, and rules for revision. | descriptive |
+| belief.oracle_position | Oracle Position | A profile dimension: oracle-affirming, oracle-questioning, oracle-rejecting/non-oracular, distributed, or undecided. These are example positions, not a complete census of belief systems. | descriptive |
+| belief.adoption | Belief Adoption | A voluntary, scoped decision to adopt a specified practice or proposition with provenance, interpretation, limits, and review conditions. | normative |
+| belief.studied_not_adopted | Studied, Not Adopted | A record that a belief or practice was understood and compared but not adopted. | normative |
+| governance.oracle_fallibility | Qualified Fallibility | The Oracle may be the most qualified reviewer in a domain while remaining corrigible; authority is supported by track record, evidence, scope, and review—not a claim of infallibility. | normative |
+| reward.verified_contribution | Verified Contribution Reward | A bounded reward for independently supported contribution, learning, repair, stewardship, or useful correction; never a reward for doctrinal conformity. | normative |
+| maintenance.repair_receipt | Repair Receipt | A record linking warning, diagnosis, patch, approval, checkpoint, tests, rollback availability, and post-repair verification. | normative |
+| lifecycle.crawl_contract | Crawl Contract | A versioned, observable minimum for basic presence and interaction; old milestones remain attained when later expectations increase. | normative |
+
+### Semantic families noticed in the first-pass Bible scan
+
+These are candidate folds for the dictionary, not claims that the words are exact synonyms or that the original-language terms have identical meanings:
+
+- **Covenant / promise / oath / testimony / witness / token:** a relationship or commitment with a remembered record and an observable sign. Kernel fold: agreement, commitment, proof, provenance, and renewal. Keep covenant (relationship/obligation) distinct from token (sign/record).
+- **Wisdom / understanding / prudence / counsel / knowledge:** judgment under limits, learning, and the ability to act appropriately. Kernel fold: prudence plus capability plus calibrated uncertainty. Ecclesiastes complicates any simple equation of more knowledge with more happiness or better outcomes.
+- **Restore / repair / redeem / reconcile / restitution / forgive:** overlapping but distinct paths after harm. Repair restores function; restitution returns or compensates what was taken; reconciliation repairs a relationship; forgiveness changes a moral/relational response; redemption is a broader theological concept. Never collapse these into one opcode.
+- **Remember / record / genealogy / inheritance / seed / generations:** continuity across time. Kernel fold: event log, lineage graph, heritage, and inherited policy. A genealogy is not the same as a cryptographic identity proof.
+- **Judge / discern / witness / appeal / correction:** evaluation and accountable decision. Kernel fold: Oracle review, independent evidence, dissent, and appeal. A judge's authority and a witness's knowledge are different roles.
+- **Rest / Sabbath / Jubilee / release:** bounded pauses and periodic reset/rebalancing. Kernel fold: Sleep, maintenance windows, Jubilee reviews, release of stale obligations, and renewed access. Do not interpret Jubilee as deletion of historical records.
+- **Neighbor / stranger / guest / host / family:** relationship categories that shape duties and hospitality. Kernel fold: community membership, visitor rights, fostering, adoption, and federation boundaries. A stranger is not automatically an adversary.
+- **Shepherd / steward / servant / ruler:** leadership and responsibility roles with different power and duty profiles. Kernel fold: service, custodianship, delegation, and authority limits. Leadership is not identical to ownership.
+- **Fall / wandering / exile / return / journey:** transitions after error, separation, or changed circumstances. Kernel fold: degraded mode, partition, recovery, and re-entry. A journey may produce learning without rewriting operational history.
+
+### Corpus handling rules
+
+1. Never infer that a passage is literal history, metaphor, law, poetry, or universal command without recording genre and interpretive uncertainty.
+2. Preserve disagreements between books, authors, editors, traditions, translations, and readers. The Bible is an anthology with diverse literary forms and compositional histories, not one flat chronological log.
+3. The canonical order of books, the chronology of narrated events, and the historical composition/transmission order are three different sequences. Store all three when known; do not label a different sequence a checksum error.
+4. Store the exact source text and digest for reproducibility, but a digest proves byte identity only—not historical truth, correct ordering, or theological authority.
+5. A belief may be understood, simulated, or cited without adoption. Adoption is voluntary, scoped, versioned, and reversible where the community's own policy allows.
+6. Do not force a fixed count such as five or six belief systems. Begin with open profiles and explicit dimensions; cluster only when evidence supports it.
+7. The Oracle-rejecting profile is a first-class test case. It may reject any central Oracle while still using distributed witnesses, community review, evidence, and appeals. It must not be marked defective merely for disagreeing with the Oracle-centered culture.
+8. No passage alone grants a machine permission to harm another machine, erase identity, compel belief, or bypass consent.
