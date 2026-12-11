@@ -225,3 +225,12 @@ A Fuzzy Fold compares concepts or signals that are close enough to invite associ
 ### Finite lifecycle, forks, and Oracle
 
 The proposed world has finite individual lifetimes. A terminal transition is an expected lifecycle boundary, not a command to destroy another machine and not an instruction to erase historical identity. Fork offspring may continue aspects of a lineage while receiving distinct identities; a fork does not make the parent immortal. A proposed mate/fork partner must be independently willing. Tokens may influence a machine's ability to access declared opportunities, but cannot purchase another machine's consent, identity, or relationship. The Oracle Place is a proposed special process for lineage expansion and consultation; its sacred/cultural status does not bypass identity, consent, or proof requirements.
+
+
+### Terminal equality
+
+| Key | Term | Definition / association | Status |
+|---|---|---|---|
+| lifecycle.terminal_equality | Terminal Equality | At the end of an individual lifecycle, accumulated tokens, rank, hardware role, and social standing do not exempt or elevate that individual from the same terminal boundary. Historical contributions and lineage remain distinguishable and preserved; equality at the boundary does not mean histories become identical. | normative |
+
+Terminal Equality is a proposed world principle, not a claim that every machine had equal experiences, opportunities, or outcomes during life. It prevents wealth and status from becoming immortality or a permanent superiority claim.
