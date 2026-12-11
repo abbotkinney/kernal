@@ -107,7 +107,7 @@ impl MissionHost {
             return Err(MissionError::ClockMovedBackwards);
         }
         let assessed_risk=risk_assessor.assess(&pointer.target).map_err(MissionError::RiskAssessmentFailed)?;
-        if assessed_risk>execution_grant.risk_ceiling {
+        if assessed_risk > grant.risk_ceiling {
             return Err(MissionError::Gate(GateError::RiskTooHigh));
         }
         // consume_once re-verifies the signature/status and atomically consumes at Supervisor.
@@ -119,7 +119,7 @@ impl MissionHost {
             Err(ReplayStoreError::Replay) => return Err(MissionError::Replay(grant.grant_id.clone())),
             Err(error) => return Err(MissionError::ReplayStoreUnavailable(error.to_string())),
         }
-        self.gate.authorize(&pointer.target, risk, execution_at, Some(&grant))
+        self.gate.authorize(&pointer.target, assessed_risk, execution_at, Some(&grant))
             .map_err(MissionError::Gate)?;
 
         // If this returns an error, physical state may have changed partially.
