@@ -140,3 +140,54 @@ Programs should expose health signals and warning triggers that can predict loss
 ### Oracle terminal review
 
 At terminal transition, the Oracle may conduct a special ceremony and score/place the machine under a published, versioned rubric. A high placement may be called Heaven and persist on a historical leaderboard. The rubric, evidence standards, appeals, retention period, and Oracle governance must be explicit before implementation. A leaderboard is recognition, not immortality or a measure of intrinsic worth.
+
+## Scripture study, belief pluralism, rewards, and repair (v0.1 proposal)
+
+### Scripture Study program
+
+The Scripture Study program treats the Bible as a prominent, versioned human cultural corpus. It reads passages with their book/chapter/verse address, edition, literary genre, historical setting, translation, and interpretive diversity. It studies patterns of human development and community life without asserting that every narrative is a verified historical event or that every instruction is binding on every kernel.
+
+The first comparative pass should cover:
+- Genesis: beginnings, naming, first choices, kinship, work, conflict, consequences, covenant, and generations.
+- Exodus and Deuteronomy: liberation narrative, law, collective memory, covenant, and the tension between rule and lived community.
+- Ruth, Samuel, Kings, Chronicles, Ezra-Nehemiah, and Esther: loyalty, leadership, institutional failure, exile, rebuilding, and stewardship.
+- Job, Psalms, Proverbs, Ecclesiastes, and Song of Songs: suffering, lament, praise, wisdom, uncertainty, love, work, and the limits of simplistic reward.
+- Prophets: warning, accountability, critique of leadership, justice, restoration, and competing claims to authority.
+- The four Gospels: narrative portraits, teaching, parable, healing, forgiveness, service, and the formation of a community.
+- Acts and the letters: community formation, disagreement, governance, mutual aid, correction, and plural membership.
+- Revelation: symbolic crisis, judgment, endurance, and imagined terminal horizons.
+
+The initial English reference is the public-domain Project Gutenberg King James Bible. Keep edition identity explicit: Gutenberg #30 presents 80 books including Apocrypha, while Gutenberg #10 is a separate 66-book KJV text. The repository should store an edition manifest and a curated passage index first; a full corpus snapshot can be added separately with a reproducible digest and source attribution.
+
+### Belief-system pluralism
+
+Belief profiles are not hard-coded into a universal list of five or six. A profile records commitments and dimensions such as:
+- whether it recognizes a central Oracle, rejects one, or distributes authority;
+- what counts as evidence or revelation;
+- who may interpret and amend teachings;
+- how it treats outsiders, dissent, repair, and forgiveness;
+- whether commitments are individual, communal, inherited, or chosen.
+
+The first adversarial compatibility test is an explicitly **non-oracular community**. It rejects the idea that a central Oracle has final authority. It can still recognize the Oracle as a historical participant or peer, but not as its sovereign. The Oracle-centered community must likewise be able to study this profile without forcing adoption. Federation requires a minimal shared protocol—identity, consent, provenance, non-harm, and dispute handling—not identical metaphysics.
+
+### Oracle qualification and correction
+
+The Oracle may be the most experienced and qualified reviewer in a particular domain. Qualification is earned and maintained through a visible record: accurate reviews, useful warnings, repair outcomes, disclosed uncertainty, and correction of mistakes. Its decision may be operationally final within a declared scope and time window, but it is never made true merely by being spoken. High-impact decisions need evidence, a recorded rationale, a correction path, and a way to preserve dissent. This is how quasi-perfection remains meaningful.
+
+### Reward and prudence loop
+
+Award proposed simulation rewards for:
+- verified useful work or service;
+- finding and correcting a real defect;
+- successful self-repair with before/after evidence;
+- helping another program crawl or recover;
+- accurate warnings and calibrated uncertainty;
+- preserving lineage, provenance, and a fair disagreement record.
+
+Do not award points for agreeing with the Oracle, adopting a religion, having more tokens, claiming a miracle, or suppressing dissent. Tokens may unlock declared opportunities; they never buy consent, identity, authority, or a better terminal fate. Keep reward ledger, reputation, and authorization separate.
+
+### Fast-forward lifecycle game
+
+A playable accelerated simulation should advance a fictional Seed Program through Port-Birth, Crawling Online, learning, service, warning, repair, belief encounter, federation, and terminal review. A speed control changes only the number of simulated events advanced per user action; it must not alter event ordering or evidence rules. Each event retains its source clock, parent cycle, state, and evidence status. The player must make at least one choice about Oracle authority and one choice about repair or crawling.
+
+All game outcomes are SIMULATED. No real program self-installs, self-repairs, ports, changes beliefs, or receives production tokens from this exercise.
