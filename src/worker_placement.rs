@@ -396,6 +396,15 @@ impl WorkerPlacementRegistry {
                 reasons.push("heartbeat is missing, stale, or from the future".into());
             }
             if worker.capacity.available() == 0 { reasons.push("capacity exhausted".into()); }
+            if request.now < worker.capacity.observed_at || request.now - worker.capacity.observed_at > request.max_heartbeat_age {
+                reasons.push("capacity observation is stale or from the future".into());
+            }
+            if request.workload_id.trim().is_empty() || request.resource_id.trim().is_empty()
+                || request.operation_id.trim().is_empty() || !request.parameters_digest.starts_with("sha256:")
+                || request.parameters_digest.len() != 71
+                || !request.parameters_digest[7..].bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()) {
+                reasons.push("workload target or parameters digest is invalid".into());
+            }
             if worker.adapter != request.adapter { reasons.push("adapter identity/version mismatch".into()); }
             if !worker.resources.iter().any(|r| r.resource_id == request.resource_id) {
                 reasons.push("required resource is absent".into());
