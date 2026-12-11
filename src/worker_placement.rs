@@ -90,6 +90,7 @@ pub struct Assignment {
     pub expires_at: u64,
     pub resource_id: String,
     pub operation_id: String,
+    pub parameters_digest: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -334,7 +335,7 @@ impl WorkerPlacementRegistry {
             | (WorkerState::Unavailable, WorkerState::Retired)
         );
         // Assignment/running may not be entered through a generic state update.
-        if !allowed || matches!(&next, WorkerState::Assigned | WorkerState::Running) {
+        if !allowed || matches!(&next, WorkerState::Assigned) {
             return Err(PlacementError::InvalidTransition);
         }
         let retiring = next == WorkerState::Retired;
@@ -396,7 +397,9 @@ impl WorkerPlacementRegistry {
     }
 
     pub fn reserve(&mut self, plan: &PlacementPlan, worker_id: &str, reservation_id: &str, now: u64, expires_at: u64) -> Result<CapacityReservation, PlacementError> {
-        if reservation_id.trim().is_empty() || plan.workload_id.trim().is_empty() || expires_at <= now {
+        if reservation_id.trim().is_empty() || plan.workload_id.trim().is_empty() || expires_at <= now
+            || !plan.parameters_digest.starts_with("sha256:") || plan.parameters_digest.len() != 71
+            || !plan.parameters_digest[7..].bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()) {
             return Err(PlacementError::InvalidAssignment);
         }
         if plan.inventory_version != self.version { return Err(PlacementError::StaleStateVersion); }
@@ -545,11 +548,11 @@ mod tests {
         impl AssignmentAuthorizer for Deny {
             fn verify_assignment(&self,_:&SupervisorAssignment,_:&WorkerRecord,_:u64)->Result<(),String>{Err("denied".into())}
         }
-        let mut r=WorkerPlacementRegistry::new(); r.register(worker()).unwrap();
+        let mut r=WorkerPlacementRegistry::new(); r.register(worker(), &verifier()).unwrap();
         let plan=r.plan(&request()); r.reserve(&plan,"worker-a","res-1",20,40).unwrap();
         let proof=SupervisorAssignment{reservation_id:"res-1".into(),worker_id:"worker-a".into(),machine_id:"machine-a".into(),
             resource_id:"sensor-1".into(),operation_id:"sensor.read".into(),adapter:worker().adapter,
-            grant_id:"g".into(),lease_id:"l".into(),fencing_epoch:1,expires_at:50};
+            parameters_digest:format!("sha256:{}", "b".repeat(64)), grant_id:"g".into(),lease_id:"l".into(),fencing_epoch:1,expires_at:50};
         assert_eq!(r.assign(proof,21,&Deny),Err(PlacementError::SupervisorDenied("denied".into())));
         assert_eq!(r.get("worker-a").unwrap().lifecycle.state,WorkerState::Eligible);
     }
