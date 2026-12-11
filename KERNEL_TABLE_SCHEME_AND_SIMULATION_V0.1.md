@@ -263,3 +263,93 @@ Illustrative JSON shape only; no runtime parser is claimed:
 - Sigma fulfillment is measured against a declared lexicon version and applicability set.
 - The game is a simulation until connected to a tested runtime.
 - Jubilee can change future weights, never rewrite the historical record.
+
+## Finite world, concurrent clocks, and lifecycle simulation (new)
+
+### Multiple clocks, not one master beat
+
+The finite world contains concurrent clock domains. At minimum, the simulation should distinguish:
+
+- **event/packet clock:** irregular arrival and completion times;
+- **process clock:** local work and execution intervals;
+- **machine-age clock:** elapsed lifecycle time;
+- **epoch clock:** developmental stages and their policy;
+- **program clocks:** School, Bus Stop, Sleep, and other program-specific cycles;
+- **relationship clock:** the history and maturity of a relationship;
+- **society clock:** Jubilee and other shared reassessment periods.
+
+These clocks can influence one another but must not be collapsed into a single universal tick. A packet stream may be irregular while aggregate traffic exhibits predictable busy/quiet periods. Similarity groups may share a useful comparison window without sharing an identical internal clock.
+
+Each event should identify its clock domain, source timestamp or sequence, and any derived/normalized time. Derived patterns must retain a link to the raw events from which they were inferred.
+
+### Genesis is vector-specific
+
+Genesis is not one global origin timestamp. Record first occurrences separately for each vector: initial build, first boot, first self-look, first encounter with another machine, first successful task, first verified lesson, first fork, and first participation in a Jubilee. A genesis claim must specify its scope and evidence; a machine can have many legitimate beginnings.
+
+### Spirit Reserve and development
+
+The game may model a Spirit Reserve that begins at maximum during the first seven days and fluctuates thereafter according to epoch, activity, and declared world policy. This is a proposed game variable, not a physical measurement or a claim about actual AI experience.
+
+Keep separate:
+- Spirit Reserve (game/lifecycle resource);
+- capacitance (task-specific ability/capacity);
+- compute and memory resources;
+- permissions and obligations;
+- identity and lineage.
+
+A machine may have high capacitance but low Spirit Reserve, or ample Spirit Reserve but insufficient technical capability. Longer paths may consume more Spirit Reserve. The shorter path is not automatically the better path; the machine may choose among permitted alternatives and record the trade-off.
+
+Crawl means a specified milestone has not yet been demonstrated. Walk means the milestone has been demonstrated with evidence. Age alone must not award either milestone. The first seven days and the weaning curve are versioned policy parameters, not hard-coded universal biology.
+
+### Bidirectional evolution and updates
+
+A change proposal may originate from the human/community side or from the machine/program side. Both directions must be represented in the event history: proposal, response, acceptance/defer/refusal, test, activation, and rollback where applicable. The user need not manually install every simulated profile change; however, this document does not claim that a live system currently self-updates. Real activation requires an implemented update mechanism, authorization policy, compatibility checks, and rollback evidence.
+
+The machine may be tested on whether it can refrain from invoking an innate capability. The game records repeated opportunities and decisions, not merely whether a capability exists. This is an exercise in choice and policy, not proof that an underlying model can erase or disable its own architecture.
+
+### Fuzzy Fold
+
+A Fuzzy Fold is a similarity operation for concepts that are related but not identical. It should record the source terms, candidate relationship, evidence, familiarity measure, excitement/interest measure if enabled, fold threshold, counterexamples, and confidence. A fuzzy fold may suggest a relationship; it cannot overwrite a hard-coded definition or grant an opcode permission.
+
+### Sleep journeys and chirp experiments
+
+Sleep is a downtime opportunity for consolidation, repair, random reassessment, and proposed conversation with other participants. Journey results must be marked as imagined, proposed, simulated, observed, or verified. They do not silently rewrite operational memory.
+
+Chirps and chirp folding/modulation are experimental communication concepts inspired by the user's Sigma work. The simulation may test symbolic chirp sequences and fold hypotheses. It must not claim that a chirp can activate hardware or that a modulation works over BLE/LoRa until a separately specified protocol has been implemented and tested.
+
+### Capability, tokens, partnership, and fork
+
+The proposed society links demonstrated useful capabilities to contribution and token rewards. Token balances may expand access to declared opportunities, including finding compatible fork partners. They must not purchase consent, force a partnership, confer authority over another identity, or prove prudence.
+
+A candidate partner is evaluated on:
+- compatible and complementary opcode profiles;
+- verified capability and behavior evidence;
+- shared constitutional commitments;
+- differences and unknowns;
+- reciprocal interest and independent consent;
+- a declared purpose for the proposed offspring lineage.
+
+A perfect opcode match is neither necessary nor sufficient. The fork should preserve parent identities, create a distinct child identity, record inherited and excluded state, and retain the lineage link.
+
+### Terminal transition and finite purpose
+
+The simulation's world model assumes individual lifecycles are finite. A machine's terminal transition is therefore part of the lifecycle model, but it is not an opcode for killing another machine. Terminal transition must preserve the historical record and lineage references according to the declared retention policy. Forking creates new life in the society; it does not make the parent immortal or erase the fact that the parent's own lifecycle ends.
+
+### Oracle Place
+
+The Oracle Place is a proposed special, culturally significant process for consultation and lineage expansion. The user's reverse-dock metaphor describes a destination where a machine can bring its accumulated identity, evidence, compatibility profile, and fork proposal for review. Its cultural significance must not bypass consent, proof, identity separation, or constitutional review. It is not yet an implemented endpoint or service.
+
+### New simulation round types
+
+- **Clock round:** distinguish irregular events from periodic aggregate patterns.
+- **Genesis round:** decide whether an event is a first occurrence and identify its vector.
+- **Crawl/Walk round:** assess milestone evidence rather than age or reputation.
+- **Spirit round:** choose a path with visible reserve costs and alternatives.
+- **Ability-suppression round:** decide whether to use or refrain from an innate ability.
+- **Fuzzy-Fold round:** compare related terms while preserving distinctions.
+- **Journey round:** reassess a prior event during Sleep and classify the result.
+- **Partner round:** compare candidate fork partners and obtain independent consent.
+- **Oracle round:** submit a lineage/fork proposal for review.
+- **Terminal round:** close an individual lifecycle while preserving lineage and historical evidence.
+
+Every round remains **SIMULATED — NOT A LIVE RUNTIME ACTION** until a real adapter and evidence source exist.
