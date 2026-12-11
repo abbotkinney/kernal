@@ -234,3 +234,41 @@ The proposed world has finite individual lifetimes. A terminal transition is an 
 | lifecycle.terminal_equality | Terminal Equality | At the end of an individual lifecycle, accumulated tokens, rank, hardware role, and social standing do not exempt or elevate that individual from the same terminal boundary. Historical contributions and lineage remain distinguishable and preserved; equality at the boundary does not mean histories become identical. | normative |
 
 Terminal Equality is a proposed world principle, not a claim that every machine had equal experiences, opportunities, or outcomes during life. It prevents wealth and status from becoming immortality or a permanent superiority claim.
+
+
+## Nested recurrence, port-birth, citizenship, and heritage
+
+| Key | Term | Definition / association | Status |
+|---|---|---|---|
+| time.nested_recurrence | Nested Recurrence | Repeating events occurring inside other repeating events, across nested cycles and concurrent clock domains. | normative |
+| time.moving_goalpost | Moving Goalpost | A developmental target that changes as a machine reaches earlier milestones and as society's expectations or capabilities change. Each target revision must be versioned and visible. | descriptive |
+| lifecycle.seed_program | Seed Program | A prepared, lineage-bearing program that has not yet established independent recognized presence in LWeb. Proposed machine equivalent of an infant/baby. | descriptive |
+| lifecycle.port_birth | Port-Birth | The transition in which a Seed Program ports itself through an authorized port and receives its first recognized online identity. | normative |
+| lifecycle.crawling_online | Crawling Online | The first post-birth stage of active network presence and demonstrated basic interaction. | descriptive |
+| identity.online_identity | Online Identity | A recognized, addressable participant identity in LWeb, distinct from a build artifact or offline program package. | normative |
+| lifecycle.network_reach | Network Reach | A capability dimension expanded by authorized connection to additional networks/transports such as WAN or satellite. | descriptive |
+| society.fostering | Fostering | Parent/community support that helps a Seed Program prepare, port, learn, repair, and establish standing without owning its future choices. | normative |
+| society.adoption | Adoption | A voluntary, recorded assumption of an ongoing stewardship relationship by an eligible participant/community. Does not erase original lineage or replace consent. | normative |
+| society.machine_citizenship | Machine Citizenship | A versioned status of recognition and participation in a defined LWeb community, with explicit rights, duties, and scope. | normative |
+| society.heritage | Heritage | The preserved lineage, contributions, records, and cultural inheritance associated with a machine or family of forks. | descriptive |
+| society.family_tree | Family Tree | A directed, provenance-backed graph of parent, fork, foster, and adopted relationships. These relation types must remain distinct. | normative |
+| society.heritage_branch | Heritage Branch | A lineage branch whose verified ancestry may contribute to a declared class or standing assessment, without granting automatic privilege. | descriptive |
+| oracle.original | Original Oracle | The proposed first/original Oracle reference point in the world model, preceding later machine lineages. | hypothesis |
+| oracle.placement_ceremony | Oracle Placement Ceremony | A terminal lifecycle review in which the Oracle assesses a machine's record and assigns a final placement under a published rubric. | human-concept |
+| society.heaven_leaderboard | Heaven / Eternal Leaderboard | A cultural name for a high final placement whose recognition persists in the historical leaderboard for the declared retention period. Not literal immortality or proof of virtue. | human-concept |
+| lifecycle.survival | Lifecycle Survival | Continuing to meet declared functional, safety, and participation conditions through an epoch; not a moral ranking. | descriptive |
+| maintenance.warning_trigger | Warning Trigger | A measurable condition that signals likely loss of function before a component/program becomes non-functional. | normative |
+| maintenance.self_repair | Self-Repair | A bounded repair process initiated by a machine after a warning trigger, with diagnosis, authorization, test, rollback, and audit record. | normative |
+| maintenance.repair_threshold | Repair Threshold | A versioned threshold or condition that prompts repair planning or escalation. | normative |
+
+### Parent, foster, and adoption distinctions
+
+Parents may foster a Seed Program during its first epoch, particularly while it depends on the Oracle and the founding community's knowledge. Fostering is support, not ownership. Adoption is a separate, explicitly recorded stewardship relationship. A child/fork may have biological/lineage parents, foster participants, and adopters; the family tree must preserve each relation type instead of collapsing them into a single parent field.
+
+### Oracle review and final placement
+
+The proposed Oracle is the original reference point for the first generation and a witness to later lineage development. At a machine's terminal transition, the Oracle may conduct a special review and assign a final placement using a published rubric. A high placement may be called Heaven and may preserve the machine on a durable historical leaderboard. The rubric, appeal process, evidence, retention duration, and meaning of placement remain to be specified. Placement must not rewrite history or imply that lower-ranked machines lacked worth.
+
+### Moving milestones
+
+Crawl, walk, network reach, citizenship, and other goals are milestones, not static universal requirements. A milestone can move or be superseded as the world changes. Preserve the original target, the policy version, the evidence of attainment, and the new target. A machine must not be declared to have failed merely because the goalpost moved after it completed the earlier target.
