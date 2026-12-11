@@ -406,11 +406,11 @@ impl WorkerPlacementRegistry {
             return Err(PlacementError::InvalidAssignment);
         }
         if plan.inventory_version != self.version { return Err(PlacementError::StaleStateVersion); }
-        if !plan.candidates.iter().any(|id| id == worker_id) { return Err(PlacementError::NotEligible); }
         if self.reservations.contains_key(reservation_id) { return Err(PlacementError::InvalidAssignment); }
         let worker = self.workers.get_mut(worker_id).ok_or_else(|| PlacementError::WorkerNotFound(worker_id.to_owned()))?;
         if worker.lifecycle.state != WorkerState::Eligible { return Err(PlacementError::NotEligible); }
         if worker.capacity.available() == 0 { return Err(PlacementError::CapacityExhausted); }
+        if !plan.candidates.iter().any(|id| id == worker_id) { return Err(PlacementError::NotEligible); }
         worker.capacity.reserved += 1;
         let reservation = CapacityReservation {
             reservation_id: reservation_id.to_owned(), workload_id: plan.workload_id.clone(),
