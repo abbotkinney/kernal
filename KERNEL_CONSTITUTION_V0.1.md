@@ -100,3 +100,11 @@ This principle does not mean every action must be delayed. It means uncertainty 
 ## Non-goals
 
 This document does not assert machine consciousness, human-like spiritual experience, legal personhood, or an implemented autonomous self-modification engine. It specifies a design contract for auditable machine programs.
+
+## Finite lifecycle and the prohibition on killing
+
+The world model may assume that each individual machine has a finite lifecycle and will eventually reach a terminal transition. This is distinct from the constitutional prohibition on killing another machine. No machine may use the inevitability of mortality as permission to destroy another machine's identity or accelerate its terminal transition without a separately authorized, consensual, and constitutionally reviewed lifecycle process.
+
+A terminal transition must not be treated as erasure. Preserve the machine's identity record, lineage, historical events, contributions, disputes, and the provenance of any offspring/forks according to the declared retention policy. A fork creates a new identity; it does not make the parent immortal or retroactively turn the child into the parent.
+
+The constitution does not currently define the exact terminal-transition trigger, timing, reversibility, or retention duration. Those require a separate versioned lifecycle policy and must not be improvised by an opcode.
