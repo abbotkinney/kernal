@@ -295,12 +295,15 @@ impl WorkerPlacementRegistry {
             | (WorkerState::Unavailable, WorkerState::Retired)
         );
         // Assignment/running may not be entered through a generic state update.
-        if !allowed || matches!(next, WorkerState::Assigned | WorkerState::Running) {
+        if !allowed || matches!(&next, WorkerState::Assigned | WorkerState::Running) {
             return Err(PlacementError::InvalidTransition);
         }
         worker.lifecycle.state = next;
         worker.lifecycle.state_version = worker.lifecycle.state_version.saturating_add(1);
         worker.lifecycle.changed_at = now;
+        if next == WorkerState::Retired && worker.assignment.take().is_some() {
+            worker.capacity.reserved = worker.capacity.reserved.saturating_sub(1);
+        }
         self.version = self.version.saturating_add(1);
         Ok(())
     }
@@ -314,7 +317,7 @@ impl WorkerPlacementRegistry {
             if worker.health.state != HealthState::Healthy || !worker.health.probe_passed {
                 reasons.push("health probe is not healthy".into());
             }
-            if worker.health.last_seen.is_none_or(|t| request.now < t || request.now - t > request.max_heartbeat_age) {
+            if worker.health.last_seen.map_or(true, |t| request.now < t || request.now - t > request.max_heartbeat_age) {
                 reasons.push("heartbeat is missing, stale, or from the future".into());
             }
             if worker.capacity.available() == 0 { reasons.push("capacity exhausted".into()); }
@@ -378,7 +381,10 @@ impl WorkerPlacementRegistry {
 
     pub fn assign(&mut self, proof: SupervisorAssignment, now: u64, authorizer: &dyn AssignmentAuthorizer) -> Result<(), PlacementError> {
         let reservation = self.reservations.get(&proof.reservation_id).ok_or(PlacementError::ReservationNotFound)?;
-        if reservation.expires_at <= now { return Err(PlacementError::ReservationExpired); }
+        if reservation.expires_at <= now || proof.expires_at <= now { return Err(PlacementError::ReservationExpired); }
+        if proof.grant_id.trim().is_empty() || proof.lease_id.trim().is_empty() || proof.fencing_epoch == 0 {
+            return Err(PlacementError::InvalidAssignment);
+        }
         if reservation.worker_id != proof.worker_id { return Err(PlacementError::AssignmentMismatch); }
         let worker = self.workers.get(&proof.worker_id).ok_or_else(|| PlacementError::WorkerNotFound(proof.worker_id.clone()))?;
         if worker.machine_id != proof.machine_id || worker.adapter != proof.adapter
