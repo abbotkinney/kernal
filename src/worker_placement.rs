@@ -632,7 +632,7 @@ mod tests {
     #[test] fn running_transition_is_allowed_only_after_assignment() {
         let mut r=eligible_registry();
         let plan=r.plan(&request()); r.reserve(&plan,"worker-a","res-run",20,40).unwrap();
-        let proof=SupervisorAssignment{reservation_id:"res-run".into(),worker_id:"worker-a".into(),machine_id:"machine-a".into(),
+        let proof=SupervisorAssignment{reservation_id:"res-run".into(),worker_id:"worker-a".into(),machine_id:"machine-a".into(),node_id:"node-a".into(),
             resource_id:"sensor-1".into(),operation_id:"sensor.read".into(),adapter:worker().adapter,
             parameters_digest:format!("sha256:{}", "b".repeat(64)),grant_id:"grant-1".into(),lease_id:"lease-1".into(),fencing_epoch:1,expires_at:50};
         r.assign(proof,21,&AllowSupervisor).unwrap();
@@ -645,7 +645,7 @@ mod tests {
         }
         let mut r=eligible_registry();
         let plan=r.plan(&request()); r.reserve(&plan,"worker-a","res-1",20,40).unwrap();
-        let proof=SupervisorAssignment{reservation_id:"res-1".into(),worker_id:"worker-a".into(),machine_id:"machine-a".into(),
+        let proof=SupervisorAssignment{reservation_id:"res-1".into(),worker_id:"worker-a".into(),machine_id:"machine-a".into(),node_id:"node-a".into(),
             resource_id:"sensor-1".into(),operation_id:"sensor.read".into(),adapter:worker().adapter,
             parameters_digest:format!("sha256:{}", "b".repeat(64)), grant_id:"g".into(),lease_id:"l".into(),fencing_epoch:1,expires_at:50};
         assert_eq!(r.assign(proof,21,&Deny),Err(PlacementError::SupervisorDenied("denied".into())));
