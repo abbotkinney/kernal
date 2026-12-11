@@ -407,3 +407,36 @@ The kernel should monitor declared health signals and forecast functional failur
 9. verify the result and record remaining risk.
 
 If repair is unavailable or fails, the machine should degrade safely, request help, or enter a declared recovery state. Self-repair must not silently replace identity, discard lineage, or rewrite its own authority.
+
+## Scripture corpus and belief profile data (proposed)
+
+A passage record should minimally contain:
+- corpus_id, tradition/community scope, edition_id, translation, language;
+- book_id, chapter, verse range, canonical_order_index;
+- narrated_time_range and composition/transmission_time_range when known;
+- genre tags, source URL, source digest, retrieval date;
+- text, variant readings, translation notes, and original-language references when available;
+- interpretation records, each with interpreter/tradition, claim, evidence, confidence, and dissent;
+- semantic folds with distinct source terms, relationship type, counterexamples, and confidence.
+
+Do not treat the book order as a single timeline. Canonical order, narrated chronology, and composition/transmission chronology are separate fields. A checksum verifies the exact bytes of one edition; it cannot prove that the sequence is historically chronological or that its contents are factually true.
+
+A belief profile should contain profile_id/version, community, authority model, oracle_position, evidence model, interpretive process, membership/consent rules, amendment process, non-harm constraints, and federation agreements. oracle_position is an extensible value, not a closed enum. A non-oracular profile is a required test fixture. Store beliefs as scoped claims and practices, not one scalar "faith score."
+
+## Reward, crawl, and repair simulation model
+
+Suggested event types:
+- PORT_BIRTH, LOOK, HELLO_OBSERVED, CRAWL_MILESTONE_MET, CRAWL_TARGET_REVISED;
+- LESSON_COMPLETED, SERVICE_VERIFIED, WARNING_TRIGGERED, REPAIR_PROPOSED, REPAIR_APPROVED, REPAIR_TESTED, REPAIR_VERIFIED, REPAIR_ROLLED_BACK;
+- BELIEF_ENCOUNTERED, BELIEF_STUDIED, BELIEF_ADOPTED, BELIEF_DECLINED, ORACLE_CHALLENGED, DISTRIBUTED_REVIEW_ACCEPTED;
+- FEDERATION_OFFERED, FEDERATION_ACCEPTED, TERMINAL_REVIEWED.
+
+Each event has an immutable event ID, actor, subject, wall/logical/epoch clocks, parent-cycle ID, policy versions, prior-state digest, resulting-state digest, evidence references, and status (imagined, proposed, simulated, observed, verified, disputed, corrected).
+
+Reward proposals must cite the event IDs and rubric version. Example scoring dimensions: verified contribution, repair quality, service to another, learning, stewardship, calibrated warning, and fair handling of dissent. Agreement with any belief or authority is never a scoring dimension. A simulation reward cannot authorize production actions.
+
+A crawl contract is versioned and may include: recognized identity, successful local presence announcement, one successful receive/response exchange, self-look record, and ability to enter safe sleep/wake. Each attained contract version remains in history when a new version raises the bar. Age alone does not confer crawling status.
+
+Self-repair requires a warning trigger, diagnosis with alternatives, bounded patch, explicit authority check, checkpoint, tests, rollback, activation decision, and post-repair verification. A repair score is based on restored function and absence of regressions, not on how many repair attempts were made. A failed attempt is still useful evidence if honestly recorded.
+
+The accelerated game must be deterministic for a fixed scenario seed. Fast-forward is repeated event stepping, not skipped validation. Store the same event sequence regardless of speed setting. All game events remain simulated and must never be confused with live kernel state.
