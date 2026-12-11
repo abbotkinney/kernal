@@ -163,3 +163,18 @@ The example is deliberately unassigned and unverified. Placeholder identifiers a
 ## Explicit non-goals for v0.1
 
 No live cluster scheduler, remote worker installation, arbitrary code download/execution, automatic failover, geographic placement, physical device operation, or production inventory is implemented by this document.
+
+
+## Rust implementation status
+
+The Kernel now has an in-memory implementation in `src/worker_placement.rs`:
+
+- Bounded worker inventory with duplicate-ID rejection and strict record validation.
+- Registration begins in `discovered`; workers must pass a verified Oscar interview before `interviewed`, then an explicit versioned transition to `eligible`.
+- Candidate plans reject stale heartbeat/evidence, unhealthy probes, missing resources/operations, adapter mismatches, risk ceilings, unavailable dependencies, locality mismatches, missing independent-verifier policy and exhausted capacity. Rejection reasons are returned per worker.
+- Plans are tied to an inventory version and exact resource, operation, adapter and parameter digest. Stale plans cannot reserve capacity.
+- Reservations account for capacity and can be released or expired.
+- Assignment requires a matching reservation and an injected `AssignmentAuthorizer`; the production implementation must verify Phonecian's signature and authoritative live lease/grant status. The Kernel does not mint or infer permission.
+- Assignment/running states cannot be entered through generic lifecycle transitions. Capacity is released when an assigned worker reaches `retired`.
+
+The registry is currently in-memory only. It is not a live machine inventory, persistent scheduler, remote installer, or dispatch engine. Oscar evidence verification and Phonecian assignment verification are explicit adapter interfaces; test doubles are not production verifiers.
