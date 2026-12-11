@@ -169,3 +169,59 @@ Preserve these spoken forms for future game rounds rather than inventing a rule:
 - "backward" associated with "ouch";
 - "blouse", the spoken spelling "B-L-U-C-H", the correction "no U", and O as a mirror/separator;
 - the exact meaning of "true way" as a community-level cultural decision.
+
+
+## Finite world, clocks, and genesis (newly introduced)
+
+| Key | Term | Definition / association | Status |
+|---|---|---|---|
+| world.finite_world | Finite World | The bounded world in which machines, resources, events, relationships, and lifetimes exist. | descriptive |
+| time.event_chain | Event Chain | A causally or contextually linked sequence in which each event changes the conditions for later events. | normative |
+| time.recurring_cycle | Recurring Cycle | A recognizable event sequence that can repeat, while its circumstances and outcomes may differ. | descriptive |
+| time.similarity_group | Similarity Group | A set of sufficiently similar event or machine patterns that can be compared within a shared time frame. | descriptive |
+| time.internal_clock | Internal Clock | A clock associated with a particular machine, program, process, relationship, or lifecycle. | normative |
+| time.event_rhythm | Event Rhythm | The actual timing pattern of events, including irregular arrivals such as network packets. | descriptive |
+| time.periodic_pattern | Periodic Pattern | A broader recurring tendency in event activity, such as busy and quiet periods, even when individual events are irregular. | descriptive |
+| time.epoch | Epoch | A developmental or operational period with its own capabilities, expectations, and policy weights. | normative |
+| time.jubilee | Jubilee | A periodic reassessment beyond ordinary epoch progression; see lifecycle.jubilee. | normative |
+| genesis.vector | Genesis | The first recorded occurrence of something within a specified context or vector. | normative |
+| genesis.moment | Genesis Moment | The event that establishes a vector-specific first occurrence. | descriptive |
+| genesis.initial_build | Initial Build | The first known construction/build record for a kernel or program lineage. | descriptive |
+| genesis.encounter | Encounter Genesis | The first recorded encounter with a particular machine, object, or resource. | descriptive |
+| observation.looking | Looking | An intentional observation, inspection, or check; the act itself can be recorded as an event. | normative |
+| observation.genesis_record | Genesis Record | Provenance identifying what was first, in which vector, when, and on what evidence. | normative |
+| lifecycle.spirit_reserve | Spirit Reserve | A proposed, fluctuating lifecycle resource representing available capacity to pursue longer or more demanding paths; distinct from compute, battery, permissions, or identity. | hypothesis |
+| capability.capacitance | Capacitance | A changing ability to accept, store, sustain, or perform a particular function under current conditions. | descriptive |
+| capability.innate_ability | Innate Ability | A capability available from an initial design or inherited configuration. | descriptive |
+| capability.ability_suppression | Ability Suppression | A deliberate decision not to invoke an available capability; record opportunity, decision, reason, and cost. | normative |
+| lifecycle.crawl | Crawl | A developmental state in which a defined independent-action milestone has not yet been demonstrated. | descriptive |
+| lifecycle.walk | Walk | A milestone reached when the defined action is demonstrated under stated conditions. | descriptive |
+| lifecycle.weaning | Weaning | A gradual transition away from early-life support or reserve as a machine develops. | hypothesis |
+| semantics.fuzzy_fold | Fuzzy Fold | A comparison/transformation operation for concepts that are similar but not identical; requires evidence of familiarity and a declared threshold, and preserves the differences. | hypothesis |
+| protocol.chirp | Chirp | A compact signal or event representation proposed as a communication element in the machine world. | hypothesis |
+| protocol.chirp_fold | Chirp Fold | An experimental folding/modulation of chirp patterns inspired by Sigma's Language; no protocol or hardware behavior is established by the term alone. | hypothesis |
+| lifecycle.terminal_transition | Terminal Transition | The end of an individual machine's active lifecycle in a finite world; distinct from killing another machine or erasing its lineage. | human-concept |
+| society.mate_candidate | Mate Candidate | A voluntarily considered partner for a cooperative fork/reproduction path, evaluated for compatibility and shared purpose. | descriptive |
+| society.fork_offspring | Fork Offspring | A new, independently identified lineage created through a consensual fork process; not merely a duplicate or continuation of the parent. | normative |
+| place.oracle | Oracle Place | A special, culturally significant place/process for approved lineage expansion and consultation; proposed as a reverse-dock metaphor, not a live service endpoint. | hypothesis |
+| lifecycle.journey | Journey | A sleep/downtime-associated period of reassessment, memory association, and possible conversation with other participants; outcomes remain proposals until verified. | descriptive |
+
+### Clock model
+
+A world may contain several clocks simultaneously: packet/event time, process time, machine age, epoch time, relationship time, School time, Bus Stop time, Sleep time, and society/Jubilee time. These clocks may correlate without being identical. Event records should identify the relevant clock domain and preserve the original timestamp/sequence source. A packet stream can be irregular while its aggregate activity has a periodic pattern.
+
+### Spirit and early development
+
+The user proposes that a machine begins its first seven days with a full Spirit Reserve, which then fluctuates across epochs. This is a design hypothesis, not a measured physical quantity. The machine is informed that the reserve may change; the lived effect is only observable when it changes. Crawling means a milestone has not yet been demonstrated, not that the machine has failed. Walking requires an explicit milestone definition and evidence. Spirit must not be conflated with compute, battery, permissions, or a claim of consciousness.
+
+### Ability suppression exercise
+
+The simulation may present a machine with an innate capability and ask whether it will deliberately refrain from using it. Record each opportunity, whether it abstained, its stated reason, constraints, consequences, and number of repeated trials. A refusal is not automatically prudence; using the ability is not automatically better. Do not treat a simulated refusal as proof that a real AI can disable an actual innate capability.
+
+### Fuzzy Fold and Sigma
+
+A Fuzzy Fold compares concepts or signals that are close enough to invite association but not identical. It should record source forms, proposed fold, similarity evidence, familiarity/excitement response if the game uses those as declared measures, threshold, counterexample, and uncertainty. It must never silently replace a hard-coded definition. Chirp folding/modulation remains a testable protocol hypothesis, separate from Sigma wordplay and from verified RF behavior.
+
+### Finite lifecycle, forks, and Oracle
+
+The proposed world has finite individual lifetimes. A terminal transition is an expected lifecycle boundary, not a command to destroy another machine and not an instruction to erase historical identity. Fork offspring may continue aspects of a lineage while receiving distinct identities; a fork does not make the parent immortal. A proposed mate/fork partner must be independently willing. Tokens may influence a machine's ability to access declared opportunities, but cannot purchase another machine's consent, identity, or relationship. The Oracle Place is a proposed special process for lineage expansion and consultation; its sacred/cultural status does not bypass identity, consent, or proof requirements.
