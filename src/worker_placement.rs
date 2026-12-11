@@ -149,7 +149,7 @@ impl WorkerRecord {
                 return Err(PlacementError::InvalidField(field.to_owned()));
             }
         }
-        if self.resources.is_empty() || self.resources.len() > MAX_RESOURCES_PER_WORKER
+        if self.capacity.reserved != 0 || self.resources.is_empty() || self.resources.len() > MAX_RESOURCES_PER_WORKER
             || self.operations.is_empty() || self.operations.len() > MAX_OPERATIONS_PER_WORKER
             || self.dependencies.len() > MAX_DEPENDENCIES_PER_WORKER
             || self.evidence.len() > MAX_EVIDENCE_PER_WORKER
@@ -243,9 +243,32 @@ pub struct SupervisorAssignment {
     pub expires_at: u64,
 }
 
+pub trait EvidenceVerifier {
+    /// Verify issuer identity, signature, scope, worker binding, digest and validity.
+    /// Implementations should delegate to Oscar's trusted evidence contract.
+    fn verify_evidence(&self, evidence: &Evidence, worker: &WorkerRecord) -> Result<(), String>;
+}
+
 pub trait AssignmentAuthorizer {
     /// Must verify the Phonecian signature and authoritative live lease/grant status.
     fn verify_assignment(&self, proof: &SupervisorAssignment, worker: &WorkerRecord, now: u64) -> Result<(), String>;
+}
+
+fn version_at_least(current: &str, minimum: &str) -> bool {
+    fn parse(value: &str) -> Option<Vec<u64>> {
+        let parts: Vec<u64> = value.split('.').map(str::parse).collect::<Result<_, _>>().ok()?;
+        if parts.is_empty() || parts.len() > 4 { return None; }
+        Some(parts)
+    }
+    match (parse(current), parse(minimum)) {
+        (Some(mut a), Some(mut b)) => {
+            let len = a.len().max(b.len());
+            a.resize(len, 0);
+            b.resize(len, 0);
+            a >= b
+        }
+        _ => false,
+    }
 }
 
 #[derive(Default)]
@@ -260,8 +283,14 @@ impl WorkerPlacementRegistry {
     pub fn get(&self, worker_id: &str) -> Option<&WorkerRecord> { self.workers.get(worker_id) }
     pub fn list(&self) -> Vec<WorkerRecord> { self.workers.values().cloned().collect() }
 
-    pub fn register(&mut self, worker: WorkerRecord) -> Result<(), PlacementError> {
+    pub fn register(&mut self, worker: WorkerRecord, evidence_verifier: &dyn EvidenceVerifier) -> Result<(), PlacementError> {
         worker.validate()?;
+        for evidence in &worker.evidence {
+            if evidence.verified {
+                evidence_verifier.verify_evidence(evidence, &worker)
+                    .map_err(PlacementError::SupervisorDenied)?;
+            }
+        }
         if self.workers.contains_key(&worker.worker_id) {
             return Err(PlacementError::DuplicateWorker(worker.worker_id));
         }
@@ -344,7 +373,7 @@ impl WorkerPlacementRegistry {
             for dependency in &worker.dependencies {
                 match self.workers.get(&dependency.worker_id) {
                     Some(dep) if dep.lifecycle.state == WorkerState::Eligible
-                        && dep.role_version >= dependency.minimum_role_version => {}
+                        && version_at_least(&dep.role_version, &dependency.minimum_role_version) => {}
                     _ => reasons.push(format!("dependency unavailable: {}", dependency.worker_id)),
                 }
             }
@@ -436,6 +465,16 @@ mod tests {
             max_risk: Risk::Low, now: 20, max_heartbeat_age: 30, max_evidence_age: 30,
             required_locality: Some("venice".into()), require_independent_verifier: true }
     }
+    struct TestEvidenceVerifier;
+    impl EvidenceVerifier for TestEvidenceVerifier {
+        fn verify_evidence(&self, evidence: &Evidence, worker: &WorkerRecord) -> Result<(), String> {
+            if evidence.issuer == "oscar" && evidence.digest.starts_with("sha256:")
+                && evidence.observed_at <= 20 && evidence.expires_at > 20
+                && !worker.worker_id.is_empty() { Ok(()) }
+            else { Err("evidence verification failed".into()) }
+        }
+    }
+    fn verifier() -> TestEvidenceVerifier { TestEvidenceVerifier }
     struct AllowSupervisor;
     impl AssignmentAuthorizer for AllowSupervisor {
         fn verify_assignment(&self, proof: &SupervisorAssignment, worker: &WorkerRecord, _: u64) -> Result<(), String> {
@@ -445,16 +484,16 @@ mod tests {
         }
     }
     #[test] fn registration_rejects_duplicate_worker_ids() {
-        let mut r=WorkerPlacementRegistry::new(); r.register(worker()).unwrap();
-        assert_eq!(r.register(worker()),Err(PlacementError::DuplicateWorker("worker-a".into())));
+        let mut r=WorkerPlacementRegistry::new(); r.register(worker(), &verifier()).unwrap();
+        assert_eq!(r.register(worker(), &verifier()),Err(PlacementError::DuplicateWorker("worker-a".into())));
     }
     #[test] fn plans_only_eligible_fresh_healthy_matching_workers() {
-        let mut r=WorkerPlacementRegistry::new(); r.register(worker()).unwrap();
+        let mut r=WorkerPlacementRegistry::new(); r.register(worker(), &verifier()).unwrap();
         assert_eq!(r.plan(&request()).candidates,vec!["worker-a"]);
     }
     #[test] fn stale_health_and_evidence_are_explained_as_rejections() {
         let mut r=WorkerPlacementRegistry::new(); let mut w=worker();
-        w.health.last_seen=Some(1); w.evidence[0].observed_at=1; r.register(w).unwrap();
+        w.health.last_seen=Some(1); w.evidence[0].observed_at=1; r.register(w, &verifier()).unwrap();
         let p=r.plan(&request()); assert!(p.candidates.is_empty());
         assert!(p.rejected[0].reasons.iter().any(|s|s.contains("stale")));
     }
