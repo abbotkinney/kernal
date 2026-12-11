@@ -48,6 +48,6 @@ These remain separate systems connected through adapters. The kernel must not du
 
 ## Worker placement
 
-The worker placement contract and lifecycle are documented in [docs/WORKER_PLACEMENT_V0.1.md](docs/WORKER_PLACEMENT_V0.1.md), with an illustrative unassigned record at [examples/worker-placement.example.json](examples/worker-placement.example.json).
+The worker placement contract and lifecycle are documented in [docs/WORKER_PLACEMENT_V0.1.md](docs/WORKER_PLACEMENT_V0.1.md), with an illustrative unassigned record at [examples/worker-placement.example.json](examples/worker-placement.example.json). The Rust `worker_placement` module now provides a bounded in-memory registry, verified Oscar interview admission, versioned lifecycle transitions, explainable eligibility filtering, deterministic candidate plans, capacity reservations/expiry, exact workload binding and a Phonecian assignment-verifier boundary.
 
-These define role-to-host placement defaults, discovery/interview/eligibility/assignment states, hard scheduling constraints, and the ownership boundaries with Oscar, Oracle/SRR, LWeb, RP13/RP13E and Phonecian. They are a specification and example only: no live worker inventory or scheduler is claimed.
+This is a local placement foundation, not a persistent cluster scheduler. It does not discover real machines, install workers, dispatch jobs, or verify Phonecian signatures itself; those are integration responsibilities.
