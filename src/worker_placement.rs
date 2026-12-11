@@ -190,7 +190,7 @@ impl WorkerRecord {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PlacementError {
-    InvalidField(String), InvalidShape, InvalidEvidence, InvalidAssignment,
+    InvalidField(String), InvalidShape, InvalidEvidence, InvalidAssignment, EvidenceRejected(String),
     DuplicateWorker(String), RegistryFull, WorkerNotFound(String),
     StaleStateVersion, InvalidTransition, NotEligible, CapacityExhausted,
     ReservationNotFound, ReservationExpired, AssignmentMismatch, SupervisorDenied(String),
@@ -288,7 +288,7 @@ impl WorkerPlacementRegistry {
         for evidence in &worker.evidence {
             if evidence.verified {
                 evidence_verifier.verify_evidence(evidence, &worker)
-                    .map_err(PlacementError::SupervisorDenied)?;
+                    .map_err(PlacementError::EvidenceRejected)?;
             }
         }
         if self.workers.contains_key(&worker.worker_id) {
@@ -500,10 +500,10 @@ mod tests {
     #[test] fn dependencies_must_be_present_and_eligible() {
         let mut r=WorkerPlacementRegistry::new(); let mut w=worker();
         w.dependencies.push(Dependency{worker_id:"missing".into(),minimum_role_version:"1.0.0".into()});
-        r.register(w).unwrap(); assert!(r.plan(&request()).candidates.is_empty());
+        r.register(w, &verifier()).unwrap(); assert!(r.plan(&request()).candidates.is_empty());
     }
     #[test] fn reservation_accounts_capacity_and_prevents_overbooking() {
-        let mut r=WorkerPlacementRegistry::new(); r.register(worker()).unwrap();
+        let mut r=WorkerPlacementRegistry::new(); r.register(worker(), &verifier()).unwrap();
         r.reserve("worker-a","job-1","res-1",20,40).unwrap();
         r.reserve("worker-a","job-2","res-2",20,40).unwrap();
         assert_eq!(r.reserve("worker-a","job-3","res-3",20,40),Err(PlacementError::CapacityExhausted));
