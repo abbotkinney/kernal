@@ -372,11 +372,13 @@ impl WorkerPlacementRegistry {
         if !allowed || matches!(&next, WorkerState::Assigned) {
             return Err(PlacementError::InvalidTransition);
         }
-        let retiring = next == WorkerState::Retired;
+        let releases_assignment = matches!(next, WorkerState::Revoked | WorkerState::Retired);
         worker.lifecycle.state = next;
         worker.lifecycle.state_version = worker.lifecycle.state_version.saturating_add(1);
         worker.lifecycle.changed_at = now;
-        if retiring && worker.assignment.take().is_some() {
+        if releases_assignment && worker.assignment.take().is_some() {
+            // An assigned/running worker occupies one capacity slot until it is
+            // drained, retired, or revoked. Revocation must release that slot too.
             worker.capacity.reserved = worker.capacity.reserved.saturating_sub(1);
         }
         self.version = self.version.saturating_add(1);
@@ -670,6 +672,18 @@ mod tests {
             parameters_digest:format!("sha256:{}", "b".repeat(64)), grant_id:"g".into(),lease_id:"l".into(),fencing_epoch:1,expires_at:50};
         assert_eq!(r.assign(proof,21,&Deny),Err(PlacementError::SupervisorDenied("denied".into())));
         assert_eq!(r.get("worker-a").unwrap().lifecycle.state,WorkerState::Eligible);
+    }
+    #[test] fn revoking_assigned_worker_releases_capacity() {
+        let mut r=eligible_registry();
+        let plan=r.plan(&request()); r.reserve(&plan,"worker-a","res-revoke",20,40).unwrap();
+        let proof=SupervisorAssignment{reservation_id:"res-revoke".into(),worker_id:"worker-a".into(),machine_id:"machine-a".into(),node_id:"node-a".into(),
+            resource_id:"sensor-1".into(),operation_id:"sensor.read".into(),adapter:worker().adapter,
+            parameters_digest:format!("sha256:{}", "b".repeat(64)),grant_id:"grant-1".into(),lease_id:"lease-1".into(),fencing_epoch:1,expires_at:50};
+        r.assign(proof,21,&AllowSupervisor).unwrap();
+        assert_eq!(r.get("worker-a").unwrap().capacity.available(),1);
+        r.transition("worker-a",3,WorkerState::Revoked,22).unwrap();
+        assert_eq!(r.get("worker-a").unwrap().capacity.available(),2);
+        assert!(r.get("worker-a").unwrap().assignment.is_none());
     }
     #[test] fn generic_transition_cannot_assign_worker() {
         let mut r=eligible_registry();
