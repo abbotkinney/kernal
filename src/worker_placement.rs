@@ -448,7 +448,12 @@ impl WorkerPlacementRegistry {
             return Err(PlacementError::InvalidAssignment);
         }
         if plan.inventory_version != self.version { return Err(PlacementError::StaleStateVersion); }
-        let refreshed = self.plan(&plan.request);
+        if now < plan.request.now { return Err(PlacementError::InvalidAssignment); }
+        // Re-evaluate time-sensitive evidence, heartbeat and capacity observations
+        // at reservation time; a previously valid plan is not a time-bound grant.
+        let mut current_request = plan.request.clone();
+        current_request.now = now;
+        let refreshed = self.plan(&current_request);
         if !refreshed.candidates.iter().any(|id| id == worker_id) { return Err(PlacementError::NotEligible); }
         if self.reservations.contains_key(reservation_id) { return Err(PlacementError::InvalidAssignment); }
         let worker = self.workers.get_mut(worker_id).ok_or_else(|| PlacementError::WorkerNotFound(worker_id.to_owned()))?;
@@ -499,7 +504,8 @@ impl WorkerPlacementRegistry {
         }
         if reservation.worker_id != proof.worker_id || reservation.resource_id != proof.resource_id
             || reservation.operation_id != proof.operation_id || reservation.adapter != proof.adapter
-            || reservation.parameters_digest != proof.parameters_digest {
+            || reservation.parameters_digest != proof.parameters_digest
+            || proof.expires_at > reservation.expires_at {
             return Err(PlacementError::AssignmentMismatch);
         }
         let worker = self.workers.get(&proof.worker_id).ok_or_else(|| PlacementError::WorkerNotFound(proof.worker_id.clone()))?;
@@ -644,6 +650,23 @@ mod tests {
         assert_eq!(r.get("worker-a").unwrap().lifecycle.state,WorkerState::Assigned);
         assert!(r.get("worker-a").unwrap().assignment.is_some());
         assert_eq!(r.get("worker-a").unwrap().capacity.available(),1);
+    }
+    #[test] fn reservation_rechecks_time_sensitive_evidence_at_reservation_time() {
+        let mut r=eligible_registry();
+        let plan=r.plan(&request());
+        // The plan is current at t=20, but the heartbeat/evidence are stale at t=100.
+        assert_eq!(r.reserve(&plan,"worker-a","res-stale-time",100,120),Err(PlacementError::NotEligible));
+        assert_eq!(r.get("worker-a").unwrap().capacity.reserved,0);
+    }
+    #[test] fn assignment_cannot_outlive_its_capacity_reservation() {
+        let mut r=eligible_registry();
+        let plan=r.plan(&request()); r.reserve(&plan,"worker-a","res-bounded",20,40).unwrap();
+        let proof=SupervisorAssignment{reservation_id:"res-bounded".into(),worker_id:"worker-a".into(),machine_id:"machine-a".into(),node_id:"node-a".into(),
+            resource_id:"sensor-1".into(),operation_id:"sensor.read".into(),adapter:worker().adapter,
+            parameters_digest:format!("sha256:{}", "b".repeat(64)),grant_id:"grant-1".into(),lease_id:"lease-1".into(),fencing_epoch:1,expires_at:41};
+        assert_eq!(r.assign(proof,21,&AllowSupervisor),Err(PlacementError::AssignmentMismatch));
+        assert_eq!(r.get("worker-a").unwrap().lifecycle.state,WorkerState::Eligible);
+        assert_eq!(r.get("worker-a").unwrap().capacity.reserved,1);
     }
     #[test] fn expired_reservations_release_capacity() {
         let mut r=eligible_registry();
