@@ -324,7 +324,9 @@ impl WorkerPlacementRegistry {
             return Err(PlacementError::InvalidEvidence);
         }
         let worker = self.workers.get(worker_id).ok_or_else(|| PlacementError::WorkerNotFound(worker_id.to_owned()))?;
-        if worker.lifecycle.state != WorkerState::Discovered { return Err(PlacementError::InvalidTransition); }
+        if !matches!(worker.lifecycle.state, WorkerState::Discovered | WorkerState::Unavailable) {
+            return Err(PlacementError::InvalidTransition);
+        }
         for item in &evidence {
             if !item.verified || item.observed_at > now || item.expires_at <= now
                 || item.issuer.trim().is_empty() || item.evidence_type.trim().is_empty()
@@ -605,6 +607,14 @@ mod tests {
         let mut r=eligible_registry(); let plan=r.plan(&request());
         r.transition("worker-a",2,WorkerState::Unavailable,21).unwrap();
         assert_eq!(r.reserve(&plan,"worker-a","stale-plan",21,40),Err(PlacementError::StaleStateVersion));
+    }
+    #[test] fn unavailable_worker_can_be_reinterviewed_before_eligibility() {
+        let mut r=eligible_registry();
+        r.transition("worker-a",2,WorkerState::Unavailable,12).unwrap();
+        r.record_interview("worker-a",vec![evidence_at(10)],15,&verifier()).unwrap();
+        let worker=r.get("worker-a").unwrap();
+        assert_eq!(worker.lifecycle.state,WorkerState::Interviewed);
+        assert_eq!(worker.lifecycle.state_version,4);
     }
     #[test] fn registration_rejects_duplicate_worker_ids() {
         let mut r=eligible_registry();
