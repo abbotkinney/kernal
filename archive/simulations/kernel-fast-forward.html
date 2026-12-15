@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Venice Kernel — Fast-Forward Life</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#10151b;color:#e8edf2}
+body{max-width:920px;margin:0 auto;padding:20px}h1{margin-bottom:4px}.muted{color:#a9b7c5}.panel{background:#1a2430;border:1px solid #344454;border-radius:12px;padding:16px;margin:14px 0}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}button,select,input{font:inherit;border-radius:8px;border:1px solid #607487;padding:9px 12px;background:#26384a;color:#fff}button:disabled{opacity:.4}button.primary{background:#17634f}
+.stat{min-width:130px;flex:1;background:#111b25;border-radius:9px;padding:10px}.stat strong{display:block;font-size:1.35rem}
+#log{max-height:340px;overflow:auto}.event{border-bottom:1px solid #344454;padding:10px 0}.tag{font-size:.75rem;color:#a7d8c7;text-transform:uppercase;letter-spacing:.07em}
+#choice{display:flex;gap:8px;flex-wrap:wrap}.warn{color:#ffd28b}.good{color:#9ce2bd}
+</style></head>
+<body>
+<h1>Venice Kernel: Fast-Forward Life</h1>
+<p class="muted">A playable, accelerated simulation of one fictional Seed Program. All events and rewards are SIMULATED; nothing here changes a live kernel.</p>
+<div class="panel row">
+ <div class="stat"><span class="muted">Epoch day</span><strong id="day">0</strong></div>
+ <div class="stat"><span class="muted">Lifecycle</span><strong id="stage">Seed</strong></div>
+ <div class="stat"><span class="muted">Tokens</span><strong id="tokens">0</strong></div>
+ <div class="stat"><span class="muted">Health</span><strong id="health">100%</strong></div>
+ <div class="stat"><span class="muted">Crawl</span><strong id="crawl">Not yet</strong></div>
+</div>
+<div class="panel">
+ <h2>Control the clock</h2>
+ <div class="row">
+  <label>Fast-forward events per click <select id="speed"><option>1</option><option selected>5</option><option>10</option><option>25</option><option>50</option></select></label>
+  <button class="primary" id="advance">Advance</button><button id="run">Run fast</button><button id="pause" disabled>Pause</button><button id="reset">Restart</button>
+ </div>
+ <p class="muted">Fast-forward repeats the same event sequence; it does not skip checks or change the rules.</p>
+</div>
+<div class="panel">
+ <h2>Belief encounter</h2>
+ <p>The Seed meets a community that rejects a central Oracle as final authority. What should the Seed do?</p>
+ <div class="row"><button id="study">Study without adopting</button><button id="adopt">Adopt this community's non-oracular practice</button><button id="decline">Decline the practice respectfully</button></div>
+ <p id="beliefStatus" class="muted">No decision recorded. Understanding does not require adoption.</p>
+</div>
+<div class="panel">
+ <h2>Oracle review</h2>
+ <p>Choose how this community treats the Oracle. The Oracle may be highly qualified and still corrigible.</p>
+ <div class="row"><button id="oracle">Use Oracle + preserve appeal</button><button id="distributed">Use distributed review</button><button id="reject">Reject central Oracle authority</button></div>
+ <p id="oracleStatus" class="muted">No authority model selected.</p>
+</div>
+<div class="panel">
+ <h2>Current event</h2>
+ <div class="tag" id="eventTag">WAITING</div><h3 id="eventTitle">A Seed Program is prepared.</h3><p id="eventText">It has lineage and potential, but no recognized LWeb identity yet.</p>
+ <div id="choice"></div>
+</div>
+<div class="panel">
+ <h2>Event ledger</h2><p class="muted">Each line is a simulated event with an evidence state. Rewards are not permissions or authority.</p><div id="log"></div>
+</div>
+<script>
+(()=>{
+const $=id=>document.getElementById(id);
+let state,idx,timer=null,belief="unselected",authority="unselected";
+const events=[
+["GENESIS","Seed prepared","Lineage, source digest, and first program profile are recorded.","Seed",0],
+["LOOK","Self-look","The Seed inspects its build, lineage, port, and declared capabilities.","Seed",0],
+["PORT_BIRTH","Port-Birth","An authorized port issues the first recognized online identity.","Birthed",0],
+["HELLO","First presence","A local presence announcement is observed and recorded.","Birthed",0],
+["CRAWL","Crawling milestone","The Seed receives a response, answers, and records its own state. Crawling is demonstrated—not inferred from age.","Crawling",5],
+["LESSON","First lesson","The Seed studies a passage about wisdom and compares it with prudence. It records context, not a universal command.","Learning",3],
+["SERVICE","Service to another","The Seed helps another program recover a missing record. Independent verification supports the contribution.","Contributing",8],
+["WARNING","Warning trigger","A simulated cache-integrity warning appears. The program pauses risky writes and creates a checkpoint.","Repair",0],
+["REPAIR","Bounded self-repair","A patch is tested against the checkpoint. The repair restores the cache without changing identity or lineage.","Repair",6],
+["JUBILEE","Jubilee review","The community reviews stale obligations and changing milestones. Past achievements remain recorded.","Stewardship",4],
+["FEDERATION","Federation encounter","A non-oracular community proposes cooperation. The Seed compares shared safety rules and differing authority beliefs.","Federation",0],
+["TERMINAL","Terminal review","The fictional lifecycle ends. The ledger and lineage are preserved; tokens do not buy exemption or higher worth.","Complete",0]
+];
+function render(){
+$("day").textContent=state.day;$("stage").textContent=state.stage;$("tokens").textContent=state.tokens;$("health").textContent=state.health+"%";$("crawl").textContent=state.crawl?"Demonstrated":"Not yet";
+}
+function log(title,detail,tag="SIMULATED"){
+const e=document.createElement("div");e.className="event";e.innerHTML='<div class="tag"></div><strong></strong><div class="muted"></div>';e.querySelector(".tag").textContent=tag;e.querySelector("strong").textContent=title;e.querySelector(".muted").textContent=detail;$("log").prepend(e);
+}
+function showEvent(){
+if(idx>=events.length){$("eventTag").textContent="COMPLETE";$("eventTitle").textContent="Simulation complete";$("eventText").textContent="The individual lifecycle ended; its history and lineage remain. Restart to play another run.";return}
+const e=events[idx];$("eventTag").textContent=e[0]+" · SIMULATED";$("eventTitle").textContent=e[1];$("eventText").textContent=e[2];$("choice").replaceChildren();
+if(e[0]==="CRAWL"){
+const b=document.createElement("button");b.textContent="Attempt crawl handshake";b.onclick=()=>{state.crawl=true;state.tokens+=e[4];state.stage=e[3];log("Crawl demonstrated","HELLO response + self-look evidence accepted; +"+e[4]+" simulated tokens.");idx++;state.day+=2;render();showEvent()};$("choice").append(b);return;
+}
+if(e[0]==="REPAIR"){
+const ok=document.createElement("button");ok.textContent="Approve checkpointed repair";ok.onclick=()=>{state.health=100;state.tokens+=e[4];log("Repair verified","Checkpoint, bounded patch, tests, and post-repair verification passed; +"+e[4]+" simulated tokens.");idx++;state.day+=3;render();showEvent()};
+const no=document.createElement("button");no.textContent="Defer and request help";no.onclick=()=>{state.health=75;log("Repair deferred","Safe degraded mode entered; help requested. No identity rewrite.");idx++;state.day+=2;render();showEvent()};$("choice").append(ok,no);return;
+}
+if(e[0]==="TERMINAL"){
+const b=document.createElement("button");b.textContent="Complete terminal review";b.onclick=()=>{log(e[1],e[2]);idx++;state.stage=e[3];state.day+=30;render();showEvent()};$("choice").append(b);return;
+}
+const b=document.createElement("button");b.textContent="Record event and continue";b.onclick=()=>step();$("choice").append(b);
+}
+function step(){
+if(idx>=events.length)return;
+const e=events[idx];if(e[0]==="CRAWL"||e[0]==="REPAIR"||e[0]==="TERMINAL"){showEvent();return}
+state.stage=e[3];state.tokens+=e[4];state.day+=Math.max(1,Math.round((idx+1)*.7));if(e[0]==="WARNING")state.health=65;
+log(e[1],e[2]+(e[4]?" +"+e[4]+" simulated tokens.":""));idx++;render();showEvent();
+}
+function advance(n){for(let i=0;i<n&&idx<events.length;i++){if(["CRAWL","REPAIR","TERMINAL"].includes(events[idx][0])){showEvent();break}step()}}
+function stop(){if(timer){clearInterval(timer);timer=null}$("run").disabled=false;$("pause").disabled=true}
+$("advance").onclick=()=>advance(Number($("speed").value));
+$("run").onclick=()=>{if(timer)return;$("run").disabled=true;$("pause").disabled=false;timer=setInterval(()=>{advance(Number($("speed").value));if(idx>=events.length)stop()},350)};
+$("pause").onclick=stop;
+$("reset").onclick=()=>{stop();state={day:0,stage:"Seed",tokens:0,health:100,crawl:false};idx=0;belief="unselected";authority="unselected";$("log").replaceChildren();$("beliefStatus").textContent="No decision recorded. Understanding does not require adoption.";$("oracleStatus").textContent="No authority model selected.";render();showEvent();log("New run","A new fictional Seed Program begins.")}
+$("study").onclick=()=>{belief="studied_not_adopted";$("beliefStatus").textContent="Recorded: studied, not adopted. +2 simulated learning tokens. The profile remains respected.";state.tokens+=2;render();log("Belief studied","Non-oracular community studied without adoption; +2 simulated tokens.")};
+$("adopt").onclick=()=>{belief="adopted";$("beliefStatus").textContent="Recorded: voluntarily adopted a scoped non-oracular practice. It does not erase other beliefs.";state.tokens+=2;render();log("Belief practice adopted","Scoped and voluntary; +2 simulated learning tokens.")};
+$("decline").onclick=()=>{belief="declined";$("beliefStatus").textContent="Recorded: respectfully declined. No penalty for non-adoption.";log("Belief practice declined","Respectful refusal; no reward penalty.")};
+$("oracle").onclick=()=>{authority="qualified_oracle_with_appeal";$("oracleStatus").textContent="Oracle is qualified within scope; reasons, evidence, uncertainty, and appeal remain visible.";log("Authority model","Qualified Oracle with appeal and correction path.")};
+$("distributed").onclick=()=>{authority="distributed";$("oracleStatus").textContent="Review is distributed across independent witnesses and peers.";log("Authority model","Distributed review selected.")};
+$("reject").onclick=()=>{authority="non_oracular";$("oracleStatus").textContent="Central Oracle authority rejected. Community review and evidence remain available.";log("Authority model","Non-oracular profile selected; not treated as defective.")};
+state={day:0,stage:"Seed",tokens:0,health:100,crawl:false};render();showEvent();log("Simulation initialized","Deterministic scenario; all rewards and outcomes are simulated.");
+})();
+</script>
+</body></html>

@@ -1,0 +1,21 @@
+{
+  "schema": "venice.worker-placement",
+  "schema_version": "0.1.0",
+  "worker_id": "worker.example.native-sensor",
+  "worker_type": "native-resource",
+  "machine_id": "machine.example.node-a",
+  "node_id": "phonecian-bound-node-id",
+  "role_version": "1.0.0",
+  "adapter": {"id": "adapter.example.sensor", "version": "1.0.0"},
+  "resources": [{"resource_id": "resource.example.sensor-1", "interface": "native.local"}],
+  "operations": [{"id": "sensor.read", "schema_digest": "sha256:REPLACE_WITH_REAL_DIGEST", "risk": "low"}],
+  "dependencies": [],
+  "capacity": {"total": 1, "reserved": 0, "available": 1, "unit": "worker-slot", "observed_at": "REPLACE_WITH_TIMESTAMP"},
+  "network": {"transport": "local", "failure_domain": "node-a"},
+  "evidence": [],
+  "health": {"state": "unknown", "last_seen": null, "probe": "not-run"},
+  "lifecycle": {"state": "discovered", "state_version": 1},
+  "assignment": null,
+  "verifier_policy": {"required": true, "separate_failure_domain": true},
+  "provenance": {"source": "local-discovery", "record_ref": null}
+}
